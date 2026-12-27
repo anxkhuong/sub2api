@@ -2,6 +2,8 @@ package service
 
 import "strings"
 
+const DefaultNanoGPTBaseURL = "https://api.nano-gpt.com/api/v1"
+
 // ProviderEndpoints 是多协议 API Key 供应商在某个接入模式下的官方默认端点与
 // 内置分流规则。账号凭证里的 base_url / api_base_urls / protocol_rules 仍优先于这里。
 type ProviderEndpoints struct {
@@ -91,6 +93,15 @@ func (p *ProviderProfile) SupportsProtocol(mode, protocol string) bool {
 // 上游协议分流方式、Responses 路径约定与 IsMultiProtocolAPIKeyProvider 归属。
 // 默认端点需与前端 credentialsBuilder.ts 的预设保持一致。
 var providerProfiles = map[string]*ProviderProfile{
+	PlatformNanoGPT: {
+		Platform:           PlatformNanoGPT,
+		DefaultMode:        AccountModePayG,
+		DefaultAPIProtocol: APIProtocolChatCompletions,
+		DefaultTestModel:   "openai/gpt-4o-mini",
+		Modes: map[string]ProviderEndpoints{
+			AccountModePayG: {BaseURLs: map[string]string{APIProtocolChatCompletions: DefaultNanoGPTBaseURL}},
+		},
+	},
 	PlatformKimi: {
 		Platform:    PlatformKimi,
 		DefaultMode: AccountModePayG,

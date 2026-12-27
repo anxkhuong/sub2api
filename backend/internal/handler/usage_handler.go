@@ -2,6 +2,7 @@ package handler
 
 import (
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -15,6 +16,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/service"
 
 	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
 )
 
 type userUsageFilters struct {
@@ -74,8 +76,9 @@ func NewUsageHandler(
 // "向用户显示实际响应模型"的记录，额外填充 response_model。
 // 渠道开关一次性从渠道内存缓存中批量读取，不产生额外数据库查询。
 func (h *UsageHandler) userUsageLogs(c *gin.Context, records []service.UsageLog) []dto.UsageLog {
+	private := h.settingService.PrivateModelIdentityEnabled()
 	var exposed map[int64]bool
-	if h.channelService != nil && len(records) > 0 {
+	if !private && h.channelService != nil && len(records) > 0 {
 		seen := make(map[int64]struct{}, 2)
 		ids := make([]int64, 0, 2)
 		for i := range records {
@@ -96,7 +99,18 @@ func (h *UsageHandler) userUsageLogs(c *gin.Context, records []service.UsageLog)
 	out := make([]dto.UsageLog, 0, len(records))
 	for i := range records {
 		item := dto.UsageLogFromService(&records[i]).Localized(acceptLanguage)
-		if records[i].ChannelID != nil && exposed[*records[i].ChannelID] {
+		if private {
+			if !h.settingService.AllowsPrivateModelAlias(item.Model) {
+				item.Model = "hidden"
+			}
+			item.AccountID = 0
+			item.UpstreamEndpoint = nil
+			item.ServiceTier = nil
+			item.ReasoningEffort = nil
+			if id, ok := strings.CutPrefix(item.RequestID, "prepaid:"); !ok || uuid.Validate(id) != nil {
+				item.RequestID = ""
+			}
+		} else if records[i].ChannelID != nil && exposed[*records[i].ChannelID] {
 			item.ApplyResponseModel(&records[i])
 		}
 		out = append(out, *item)
@@ -108,6 +122,11 @@ func (h *UsageHandler) parseUserUsageFilters(c *gin.Context, requireRange bool) 
 	subject, ok := middleware2.GetAuthSubjectFromContext(c)
 	if !ok {
 		response.Unauthorized(c, "User not authenticated")
+		return nil, false
+	}
+	model := strings.TrimSpace(c.Query("model"))
+	if model != "" && h.settingService.PrivateModelIdentityEnabled() && !h.settingService.AllowsPrivateModelAlias(model) {
+		response.BadRequest(c, "Unknown public model alias")
 		return nil, false
 	}
 
@@ -245,7 +264,7 @@ func (h *UsageHandler) parseUserUsageFilters(c *gin.Context, requireRange bool) 
 			UserID:             subject.UserID,
 			APIKeyID:           apiKeyID,
 			GroupID:            groupID,
-			Model:              strings.TrimSpace(c.Query("model")),
+			Model:              model,
 			ModelFilterSource:  usagestats.ModelSourceRequested,
 			RequestType:        requestType,
 			Stream:             stream,
@@ -544,7 +563,7 @@ func (h *UsageHandler) DashboardModels(c *gin.Context) {
 	}
 
 	response.Success(c, gin.H{
-		"models":     userModelStatsFromUsageStats(stats),
+		"models":     h.visibleModelStats(stats),
 		"start_date": parsed.StartTime.Format("2006-01-02"),
 		"end_date":   parsed.EndTime.Add(-24 * time.Hour).Format("2006-01-02"),
 	})
@@ -596,7 +615,7 @@ func (h *UsageHandler) DashboardSnapshotV2(c *gin.Context) {
 			response.ErrorFrom(c, err)
 			return
 		}
-		resp["models"] = userModelStatsFromUsageStats(models)
+		resp["models"] = h.visibleModelStats(models)
 	}
 	if includeGroups {
 		groups, err := h.usageService.GetGroupStatsWithFilters(c.Request.Context(), parsed.StartTime, parsed.EndTime, parsed.Filters)
@@ -608,6 +627,16 @@ func (h *UsageHandler) DashboardSnapshotV2(c *gin.Context) {
 	}
 
 	response.Success(c, resp)
+}
+
+func (h *UsageHandler) visibleModelStats(stats []usagestats.ModelStat) []userModelStat {
+	out := userModelStatsFromUsageStats(stats)
+	if h.settingService.PrivateModelIdentityEnabled() {
+		return slices.DeleteFunc(out, func(stat userModelStat) bool {
+			return !h.settingService.AllowsPrivateModelAlias(stat.Model)
+		})
+	}
+	return out
 }
 
 func userModelStatsFromUsageStats(stats []usagestats.ModelStat) []userModelStat {

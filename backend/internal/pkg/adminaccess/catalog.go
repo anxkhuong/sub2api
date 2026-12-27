@@ -3,6 +3,8 @@ package adminaccess
 import (
 	"slices"
 	"strings"
+
+	"github.com/Wei-Shaw/sub2api/internal/domain"
 )
 
 type Permission struct {
@@ -122,4 +124,20 @@ func RouteAllowed(policy Policy, method, path string) bool {
 		}
 	}
 	return false
+}
+
+// OperatorPolicy assigns explicit site-wide permissions to delegated sessions.
+func OperatorPolicy(role string) (Policy, bool) {
+	var permissions []string
+	switch role {
+	case domain.RoleFinance:
+		permissions = []string{"payment.read", "payment.refund", "users.balance.read"}
+	case domain.RoleSupport:
+		permissions = []string{"payment.read", "usage.read", "users.balance.read"}
+	case domain.RoleSRE:
+		permissions = []string{"ops.read", "ops.alerts.read"}
+	default:
+		return Policy{}, false
+	}
+	return Policy{GlobalPermissions: permissions}, true
 }

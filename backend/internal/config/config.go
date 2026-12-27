@@ -11,11 +11,13 @@ import (
 	"net/textproto"
 	"net/url"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
 
+	"github.com/Wei-Shaw/sub2api/internal/pkg/privatechat"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/sysutil"
 	"github.com/spf13/viper"
 	"golang.org/x/net/http/httpguts"
@@ -1000,6 +1002,10 @@ func normalizeProxyProbeURLs(targets []ProbeURLConfig) ([]ProbeURLConfig, error)
 
 type BillingConfig struct {
 	CircuitBreaker CircuitBreakerConfig `mapstructure:"circuit_breaker"`
+	// DurablePrepaid enables the PostgreSQL hold flow for native, non-streaming Chat Completions.
+	DurablePrepaid bool `mapstructure:"durable_prepaid"`
+	// PrivateModelAliases enables the text-only private model gateway when nonempty.
+	PrivateModelAliases []string `mapstructure:"private_model_aliases"`
 	// MinimumBalanceReserve is the conservative preflight floor for balance billing.
 	// Requests in balance mode are rejected when the cached balance is below this
 	// amount, even if it is still positive. Set to 0 to keep the legacy balance > 0 gate.
@@ -1015,6 +1021,12 @@ type BillingConfig struct {
 	UserPlatformQuotaSentinelTTLSeconds int `mapstructure:"user_platform_quota_sentinel_ttl_seconds"`
 	// InflightReservation 余额模式在途请求预留（Redis），防止并发请求在预检时看到同一份余额而集体透支。
 	InflightReservation InflightReservationConfig `mapstructure:"inflight_reservation"`
+}
+
+func (b BillingConfig) PrivateModelIdentityEnabled() bool { return len(b.PrivateModelAliases) > 0 }
+
+func (b BillingConfig) AllowsPrivateModelAlias(model string) bool {
+	return slices.Contains(b.PrivateModelAliases, model)
 }
 
 // InflightReservationConfig 余额模式在途预留配置。
@@ -2263,6 +2275,8 @@ func setDefaults() {
 	viper.SetDefault("security.url_allowlist.enabled", false)
 	viper.SetDefault("security.url_allowlist.upstream_hosts", []string{
 		"api.openai.com",
+		"api.nano-gpt.com",
+		"nano-gpt.com",
 		"api.anthropic.com",
 		"api.kimi.com",
 		"api.kimi.ai",
@@ -2302,6 +2316,8 @@ func setDefaults() {
 	viper.SetDefault("billing.circuit_breaker.reset_timeout_seconds", 30)
 	viper.SetDefault("billing.circuit_breaker.half_open_requests", 3)
 	viper.SetDefault("billing.minimum_balance_reserve", 0.000001)
+	viper.SetDefault("billing.durable_prepaid", false)
+	viper.SetDefault("billing.private_model_aliases", []string{})
 	viper.SetDefault("billing.user_platform_quota_cache_ttl_seconds", 86400)
 	viper.SetDefault("billing.user_platform_quota_sentinel_ttl_seconds", 3600)
 	viper.SetDefault("billing.inflight_reservation.enabled", true)
@@ -3336,6 +3352,17 @@ func (c *Config) Validate() error {
 	}
 	if c.Billing.MinimumBalanceReserve < 0 {
 		return fmt.Errorf("billing.minimum_balance_reserve must be non-negative")
+	}
+	if c.Billing.DurablePrepaid && c.RunMode == RunModeSimple {
+		return fmt.Errorf("billing.durable_prepaid requires standard run mode")
+	}
+	if c.Billing.PrivateModelIdentityEnabled() && !c.Billing.DurablePrepaid {
+		return fmt.Errorf("billing.private_model_aliases requires billing.durable_prepaid")
+	}
+	for i, alias := range c.Billing.PrivateModelAliases {
+		if !privatechat.ValidAlias(alias) || slices.Contains(c.Billing.PrivateModelAliases[:i], alias) {
+			return fmt.Errorf("billing.private_model_aliases entry %d must be a unique, lowercase model ID of 1 to 64 characters", i)
+		}
 	}
 	if c.Billing.InflightReservation.TTLSeconds < 0 || c.Billing.InflightReservation.DefaultMaxTokens < 0 ||
 		c.Billing.InflightReservation.MaxOutputTokens < 0 || c.Billing.InflightReservation.MaxInputTokens < 0 ||

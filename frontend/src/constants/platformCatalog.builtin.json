@@ -307,6 +307,25 @@
           }
         ]
       }
+    },
+    {
+      "id": "nanogpt",
+      "display_name": "NanoGPT",
+      "gateway": "openai",
+      "cn_provider": false,
+      "multi_protocol": {
+        "default_mode": "payg",
+        "default_api_protocol": "chat_completions",
+        "routing": "by_inbound",
+        "modes": [
+          {
+            "mode": "payg",
+            "base_urls": {
+              "chat_completions": "https://api.nano-gpt.com/api/v1"
+            }
+          }
+        ]
+      }
     }
   ],
   "composite_precedence": [
@@ -323,6 +342,7 @@
     "typesafe",
     "command_code",
     "cline",
-    "ollama_cloud"
+    "ollama_cloud",
+    "nanogpt"
   ]
 }

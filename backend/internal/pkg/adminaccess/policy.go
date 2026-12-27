@@ -38,6 +38,7 @@ type Account struct {
 }
 
 type principalContextKey struct{}
+type operatorContextKey struct{}
 
 func WithPrincipal(ctx context.Context, principal *Principal) context.Context {
 	return context.WithValue(ctx, principalContextKey{}, principal)
@@ -48,14 +49,22 @@ func FromContext(ctx context.Context) *Principal {
 	return principal
 }
 
-// RestrictedFromContext 只返回需要资源限制和响应裁剪的密钥。
-// 全权密钥仍保留原 Principal，供审计、限流和幂等隔离使用。
+// WithOperatorPolicy applies the existing scoped response and resource rules to
+// a JWT session. Machine-key auditing and limits use FromContext independently.
+func WithOperatorPolicy(ctx context.Context, userID int64, policy Policy) context.Context {
+	return context.WithValue(ctx, operatorContextKey{}, &Principal{CreatorID: userID, Policy: policy})
+}
+
 func RestrictedFromContext(ctx context.Context) *Principal {
 	principal := FromContext(ctx)
-	if principal != nil && !principal.Policy.FullAccess {
-		return principal
+	if principal != nil {
+		if !principal.Policy.FullAccess {
+			return principal
+		}
+		return nil
 	}
-	return nil
+	operator, _ := ctx.Value(operatorContextKey{}).(*Principal)
+	return operator
 }
 
 // Matches 保持分组、类型和平台在同一规则中匹配，不拆开合并授权条件。

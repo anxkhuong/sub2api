@@ -238,7 +238,11 @@ func (s *OpenAIGatewayService) sendCCUpstreamRequest(
 	if err := s.enforceOllamaCloudRequestPricingPreflight(ctx, c, account, body); err != nil {
 		return nil, err
 	}
+	prepaid := prepaidChatFromContext(ctx)
 	upstreamCtx, releaseUpstreamCtx := detachUpstreamContext(ctx)
+	if prepaid != nil && prepaid.streamCtx != nil {
+		upstreamCtx = prepaid.streamCtx
+	}
 	upstreamReq, err := http.NewRequestWithContext(upstreamCtx, http.MethodPost, targetURL, bytes.NewReader(body))
 	releaseUpstreamCtx()
 	if err != nil {
@@ -257,12 +261,15 @@ func (s *OpenAIGatewayService) sendCCUpstreamRequest(
 		upstreamReq.Header.Set("Accept", "application/json")
 	}
 
+	private := prepaid != nil && prepaid.publicModelAlias != ""
 	// 透传白名单中的客户端 header。详见 openaiCCRawAllowedHeaders 的设计说明。
-	for key, values := range c.Request.Header {
-		lowerKey := strings.ToLower(key)
-		if openaiCCRawAllowedHeaders[lowerKey] {
-			for _, v := range values {
-				upstreamReq.Header.Add(key, v)
+	if !private {
+		for key, values := range c.Request.Header {
+			lowerKey := strings.ToLower(key)
+			if openaiCCRawAllowedHeaders[lowerKey] {
+				for _, v := range values {
+					upstreamReq.Header.Add(key, v)
+				}
 			}
 		}
 	}
@@ -279,20 +286,44 @@ func (s *OpenAIGatewayService) sendCCUpstreamRequest(
 	// 官方 OpenCode / Command Code 上游收敛为规范客户端 UA：客户端透传的编程库
 	// UA 会命中其前置 Cloudflare bot 拦截（CF 1010/403），并被计入账号 403 strike。
 	applyOpenCodeUpstreamUserAgent(account, targetURL, upstreamReq.Header)
-	applyOpenAIChatSessionIDHeader(c, account, upstreamReq.Header, body)
+	if !private {
+		applyOpenAIChatSessionIDHeader(c, account, upstreamReq.Header, body)
+	}
 
 	// 账号级请求头覆写：放在所有内置默认头（含 Grok CLI 身份头）之后应用，
 	// 使配置值获得除共享传输层强制头之外的最高优先级。
 	account.ApplyHeaderOverrides(upstreamReq.Context(), upstreamReq.Header)
-	applyOpenCodeSessionHeader(c, account, targetURL, upstreamReq.Header, body)
+	if !private {
+		applyOpenCodeSessionHeader(c, account, targetURL, upstreamReq.Header, body)
+	}
 
 	proxyURL := ""
 	if account.ProxyID != nil && account.Proxy != nil {
 		proxyURL = account.Proxy.URL()
 	}
+	if prepaid != nil {
+		if err := s.holdPrepaidChat(ctx, prepaid, account, prepaid.billingModel, len(body)); err != nil {
+			return nil, err
+		}
+		// Keep the billable POST bound to a single upstream attempt.
+		upstreamReq = upstreamReq.WithContext(WithHTTPUpstreamRedirectsDisabled(upstreamReq.Context()))
+		upstreamReq.GetBody = nil
+		c.Set(GatewayTraceHeader, prepaid.gatewayTraceID)
+		c.Header(GatewayTraceHeader, prepaid.gatewayTraceID)
+		upstreamReq.Header.Set("X-Client-Request-ID", prepaid.gatewayTraceID)
+	}
 	resp, err := s.doOpenAIUpstream(upstreamReq, proxyURL, account)
 	if err != nil {
+		if prepaid != nil && prepaid.streamCtx != nil && errors.Is(context.Cause(prepaid.streamCtx), context.DeadlineExceeded) {
+			err = context.DeadlineExceeded
+		}
 		return nil, s.handleOpenAIUpstreamTransportError(ctx, c, account, err, false)
+	}
+	if prepaid != nil {
+		prepaid.upstreamRequestID = NormalizeProviderTraceID(resp.Header.Get("X-Request-ID"))
+		logger.FromContext(ctx).Info("prepaid upstream response",
+			zap.String("billing_request_id", prepaid.key.RequestID), zap.Int64("account_id", account.ID),
+			zap.String("upstream_request_id", prepaid.upstreamRequestID), zap.Int("status", resp.StatusCode))
 	}
 	return resp, nil
 }

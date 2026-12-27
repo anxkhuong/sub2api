@@ -1149,6 +1149,7 @@ var upstreamBillingProbeOfficialAPIDomains = []string{
 	"typesafe.ai",
 	"commandcode.ai",
 	"cline.bot",
+	"nano-gpt.com",
 }
 
 func upstreamBillingProbeTargetIsOfficialAPI(baseURL string) bool {

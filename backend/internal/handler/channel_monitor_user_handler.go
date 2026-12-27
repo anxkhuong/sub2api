@@ -33,6 +33,9 @@ func NewChannelMonitorUserHandler(
 // featureEnabled 返回当前渠道监控功能是否开启。
 // settingService 为 nil（测试场景）视为启用。
 func (h *ChannelMonitorUserHandler) featureEnabled(c *gin.Context) bool {
+	if h.settingService.PrivateModelIdentityEnabled() {
+		return false
+	}
 	if h.settingService == nil {
 		return true
 	}

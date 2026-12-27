@@ -1123,13 +1123,19 @@ func (s *GatewayService) isStickyAccountUpstreamRestricted(ctx context.Context, 
 }
 
 // sseStreamErrorEventFailover 把上游 HTTP 200 + SSE 流体内的 event:error 帧转为
-// UpstreamFailoverError：尚未向客户端写出内容且错误类型为 overloaded_error 时按 529
-// 处理并触发账号侧副作用，其余按 403；同时登记 stream_error 运维记录。
+// UpstreamFailoverError：未输出时按实际容量或限流类型记录账号副作用。
 func (s *GatewayService) sseStreamErrorEventFailover(ctx context.Context, c *gin.Context, account *Account, resp *http.Response, rawData, model string, outputStarted bool) *UpstreamFailoverError {
 	body := []byte(rawData)
 	semanticStatus := http.StatusForbidden
-	if !outputStarted && gjson.GetBytes(body, "error.type").String() == "overloaded_error" {
-		semanticStatus = 529
+	if !outputStarted {
+		switch gjson.GetBytes(body, "error.type").String() {
+		case "overloaded_error":
+			semanticStatus = 529
+		case "rate_limit_error":
+			semanticStatus = http.StatusTooManyRequests
+		}
+	}
+	if semanticStatus != http.StatusForbidden {
 		syntheticResp := &http.Response{
 			StatusCode: semanticStatus,
 			Header:     resp.Header.Clone(),
@@ -1171,7 +1177,8 @@ func (s *GatewayService) sseStreamErrorEventFailover(ctx context.Context, c *gin
 	)
 
 	return &UpstreamFailoverError{
-		StatusCode:   semanticStatus,
-		ResponseBody: body,
+		StatusCode:      semanticStatus,
+		ResponseBody:    body,
+		ResponseHeaders: resp.Header.Clone(),
 	}
 }

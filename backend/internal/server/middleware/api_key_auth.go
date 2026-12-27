@@ -182,6 +182,9 @@ func apiKeyAuthWithSubscription(apiKeyService *service.APIKeyService, subscripti
 		skipBilling := c.Request.URL.Path == "/v1/usage" ||
 			billingInfoRequest ||
 			isAsyncImageTaskRead(c.Request.Method, c.Request.URL.Path) ||
+			(c.Request.Method == http.MethodGet && NanoGPTMediaRoute(http.MethodGet, c.FullPath()) &&
+				apiKey.Group != nil && (apiKey.Group.Platform == service.PlatformNanoGPT ||
+				(apiKey.Group.Platform == service.PlatformComposite && strings.HasPrefix(c.Param("request_id"), service.NanoGPTVideoIDPrefix)))) ||
 			isStagedFileDelete(c.Request.Method, c.Request.URL.Path)
 
 		// ── 4. SimpleMode → early return ─────────────────────────────
@@ -273,7 +276,7 @@ func apiKeyAuthWithSubscription(apiKeyService *service.APIKeyService, subscripti
 				}
 			} else {
 				// 非订阅模式 或 订阅模式但 subscriptionService 未注入：回退到余额检查
-				if apiKeyBalanceBelowAuthThreshold(apiKey.User.Balance, cfg) {
+				if !cfg.Billing.DurablePrepaid && apiKeyBalanceBelowAuthThreshold(apiKey.User.Balance, cfg) {
 					AbortWithError(c, 403, "INSUFFICIENT_BALANCE", "Insufficient account balance")
 					return
 				}

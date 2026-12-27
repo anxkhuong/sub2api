@@ -12,9 +12,21 @@ const (
 
 // Role constants
 const (
-	RoleAdmin = "admin"
-	RoleUser  = "user"
+	RoleAdmin   = "admin"
+	RoleUser    = "user"
+	RoleFinance = "finance"
+	RoleSupport = "support"
+	RoleSRE     = "sre"
 )
+
+func IsOperatorRole(role string) bool {
+	switch role {
+	case RoleFinance, RoleSupport, RoleSRE:
+		return true
+	default:
+		return false
+	}
+}
 
 // Platform constants
 const (
@@ -40,6 +52,7 @@ const (
 	PlatformCline = "cline"
 	// PlatformOllamaCloud 是 Ollama Cloud 订阅制聚合上游（多协议 API Key 网关）。
 	PlatformOllamaCloud = "ollama_cloud"
+	PlatformNanoGPT     = "nanogpt"
 	PlatformComposite   = "composite"
 )
 

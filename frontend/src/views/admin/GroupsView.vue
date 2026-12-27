@@ -868,6 +868,18 @@
           </div>
         </div>
 
+        <label
+          v-if="createForm.platform === 'nanogpt'"
+          class="flex items-center gap-2 border-t pt-4 text-sm text-gray-700 dark:text-gray-300"
+        >
+          <input
+            v-model="createForm.allow_image_generation"
+            type="checkbox"
+            class="rounded border-gray-300 text-blue-600 focus:ring-blue-500"
+          />
+          {{ t("admin.groups.imagePricing.allowMediaGeneration") }}
+        </label>
+
         <!-- 图片生成计费配置 -->
         <div
           v-if="supportsImagePricingPlatform(createForm.platform)"
@@ -2474,6 +2486,18 @@
             </div>
           </div>
         </div>
+
+        <label
+          v-if="editForm.platform === 'nanogpt'"
+          class="flex items-center gap-2 border-t pt-4 text-sm text-gray-700 dark:text-gray-300"
+        >
+          <input
+            v-model="editForm.allow_image_generation"
+            type="checkbox"
+            class="rounded border-gray-300 text-blue-600 focus:ring-blue-500"
+          />
+          {{ t("admin.groups.imagePricing.allowMediaGeneration") }}
+        </label>
 
         <!-- 图片生成计费配置 -->
         <div

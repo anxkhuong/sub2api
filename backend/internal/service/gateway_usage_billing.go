@@ -437,11 +437,22 @@ func applyUsageBilling(ctx context.Context, requestID string, usageLog *UsageLog
 		return false, nil
 	}
 
+	prepaid := prepaidChatFromContext(ctx)
+	if prepaid != nil {
+		requestID = prepaid.key.RequestID
+		p.RequestPayloadHash = prepaid.key.PayloadHash
+	}
 	cmd := buildUsageBillingCommand(requestID, usageLog, p)
 	if cmd != nil {
+		if prepaid != nil {
+			cmd.PrepaidUpstreamRequestID = prepaid.upstreamRequestID
+		}
 		p.DeductionKey = balanceNotifyDeductionKey(cmd.APIKeyID, cmd.RequestID)
 	}
 	if cmd == nil || cmd.RequestID == "" || repo == nil {
+		if prepaid != nil {
+			return false, ErrPrepaidUsageUnavailable
+		}
 		if p.SimpleModeKeyRateLimitOnly {
 			return false, ErrSimpleModeKeyRateLimitBillingUnavailable
 		}
@@ -452,10 +463,36 @@ func applyUsageBilling(ctx context.Context, requestID string, usageLog *UsageLog
 	}
 
 	applyCtx, cancelApply := detachedBillingContext(ctx)
-	result, err := repo.Apply(applyCtx, cmd)
+	var result *UsageBillingApplyResult
+	var err error
+	if prepaid == nil {
+		result, err = repo.Apply(applyCtx, cmd)
+	} else if durable, ok := repo.(PrepaidUsageRepository); ok {
+		if err = durable.StagePrepaidUsage(applyCtx, prepaid.key, cmd); err == nil {
+			result, err = durable.SettlePrepaidUsage(applyCtx, prepaid.key)
+		}
+	} else {
+		err = ErrPrepaidUsageUnavailable
+	}
 	cancelApply()
 	if err != nil {
 		return false, err
+	}
+	if prepaid != nil {
+		if result == nil || result.PrepaidBalanceCost == nil {
+			return false, ErrPrepaidUsageUnavailable
+		}
+		prepaid.committed = true
+		p.Cost.ActualCost = *result.PrepaidBalanceCost
+		if usageLog != nil {
+			usageLog.RequestID = requestID
+			usageLog.ActualCost = p.Cost.ActualCost
+		}
+		if deps.billingCacheService != nil {
+			cacheCtx, cancel := detachedBillingContext(ctx)
+			_ = deps.billingCacheService.InvalidateUserBalance(cacheCtx, cmd.UserID)
+			cancel()
+		}
 	}
 
 	if result == nil || !result.Applied {
@@ -500,7 +537,7 @@ func finalizePostUsageBilling(ctx context.Context, p *postUsageBillingParams, de
 		if p.Cost.ActualCost > 0 && p.User != nil && p.APIKey != nil && p.APIKey.GroupID != nil {
 			deps.billingCacheService.QueueUpdateSubscriptionUsage(p.User.ID, *p.APIKey.GroupID, p.Cost.ActualCost)
 		}
-	} else if p.Cost.ActualCost > 0 && p.User != nil {
+	} else if p.Cost.ActualCost > 0 && p.User != nil && (result == nil || result.PrepaidBalanceCost == nil) {
 		syncBalanceCacheAfterDeduction(ctx, p, deps, result)
 	}
 

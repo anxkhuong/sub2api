@@ -59,7 +59,7 @@ const legacyZenRules = [
 ]
 
 function legacyIsMultiProtocol(platform: string): boolean {
-  return ['kimi', 'zhipu', 'deepseek', 'minimax', 'opencode_go', 'command_code', 'cline', 'ollama_cloud'].includes(platform)
+  return ['kimi', 'zhipu', 'deepseek', 'minimax', 'opencode_go', 'command_code', 'cline', 'ollama_cloud', 'nanogpt'].includes(platform)
 }
 
 function legacySupportsResponses(platform: string): boolean {
@@ -68,7 +68,7 @@ function legacySupportsResponses(platform: string): boolean {
 
 function legacyHeaderOverride(platform: string, type: string): boolean {
   // ollama_cloud：后端 IsHeaderOverrideCapable 一直放行 apikey，旧前端漏列，改由清单驱动后对齐。
-  if (['anthropic', 'openai', 'kimi', 'zhipu', 'deepseek', 'minimax', 'opencode_go', 'command_code', 'cline', 'ollama_cloud'].includes(platform)) {
+  if (['anthropic', 'openai', 'kimi', 'zhipu', 'deepseek', 'minimax', 'opencode_go', 'command_code', 'cline', 'ollama_cloud', 'nanogpt'].includes(platform)) {
     return type === 'apikey'
   }
   if (platform === 'grok') return type === 'apikey' || type === 'oauth'
@@ -107,6 +107,8 @@ function legacyDefaultCNBaseUrl(platform: string, mode: string, protocol: CnApiP
       return mode === 'zen' ? legacyOpenCode.zenBase : legacyOpenCode.goBase
     case 'ollama_cloud':
       return 'https://ollama.com/v1'
+    case 'nanogpt':
+      return 'https://api.nano-gpt.com/api/v1'
     default:
       return ''
   }
@@ -127,7 +129,8 @@ const legacyModes: Record<string, string[]> = {
   deepseek: ['payg'],
   minimax: ['payg', 'coding'],
   opencode_go: ['go', 'zen'],
-  ollama_cloud: ['ollama_legacy', 'ollama_credits']
+  ollama_cloud: ['ollama_legacy', 'ollama_credits'],
+  nanogpt: ['payg']
 }
 
 const probePlatforms = [
@@ -191,6 +194,7 @@ describe('credentialsBuilder derives multi-protocol data from the platform catal
     expect(providerAccountModes('opencode_go')).toEqual(['go', 'zen'])
     expect(providerAccountModes('deepseek')).toEqual(['payg'])
     expect(providerNativeProtocols('zhipu', 'coding')).toEqual(['chat_completions', 'anthropic'])
+    expect(providerNativeProtocols('nanogpt', 'payg')).toEqual(['chat_completions'])
     expect(resolveProviderAccountMode('kimi', 'coding')).toBe('coding')
     expect(resolveProviderAccountMode('deepseek', 'coding')).toBe('payg')
     expect(resolveProviderAccountMode('opencode_go', undefined)).toBe('go')

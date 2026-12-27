@@ -575,11 +575,22 @@ func (h *GatewayHandler) ChatCompletions(c *gin.Context) {
 			})
 		}
 
+		recordAttemptUsage := func() {
+			if delegatedResult != nil {
+				submitDelegatedUsage()
+			} else if result != nil {
+				submitForwardUsage(result)
+			}
+		}
 		if err != nil {
 			var failoverErr *service.UpstreamFailoverError
 			if errors.As(err, &failoverErr) {
-				if service.OpenAICompactKeepaliveAdjustedWrittenSize(c) != writerSizeBeforeForward {
-					h.handleCCFailoverExhausted(c, failoverErr, true)
+				if service.OpenAICompactKeepaliveAdjustedWrittenSize(c) != writerSizeBeforeForward || service.IsResponseCommitted(c) {
+					h.ensureForwardErrorResponse(c, true)
+					if result != nil || delegatedResult != nil {
+						stickyGuard.MarkServed()
+						recordAttemptUsage()
+					}
 					return
 				}
 				// 委派链仅写出过心跳时仍可换号，但响应头已按 SSE 提交，后续错误须走流内错误。
@@ -615,12 +626,9 @@ func (h *GatewayHandler) ChatCompletions(c *gin.Context) {
 			h.gatewayService.ReleaseStickySessionAfterCommittedNoContent(context.WithoutCancel(c.Request.Context()), apiKey.GroupID, selectionSessionHash, account.ID, err)
 			// 委派链流中断与 OpenAI handler 同语义：上游已计量的部分 usage 照常入账（#5148）；
 			// failover 错误恒定 result=nil，不会重复计费。
-			if delegatedResult != nil {
+			if result != nil || delegatedResult != nil {
 				stickyGuard.MarkServed()
-				submitDelegatedUsage()
-			} else if result != nil {
-				stickyGuard.MarkServed()
-				submitForwardUsage(result)
+				recordAttemptUsage()
 			}
 			return
 		}
@@ -636,11 +644,7 @@ func (h *GatewayHandler) ChatCompletions(c *gin.Context) {
 		}
 
 		// 6. Record usage
-		if delegatedResult != nil {
-			submitDelegatedUsage()
-		} else {
-			submitForwardUsage(result)
-		}
+		recordAttemptUsage()
 		return
 	}
 }

@@ -11,6 +11,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/handler"
 	pkghttputil "github.com/Wei-Shaw/sub2api/internal/pkg/httputil"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/openaivideo"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/privatechat"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/requestmodel"
 	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/service"
@@ -52,6 +53,17 @@ func RegisterGatewayRoutes(
 	clientRequestID := middleware.ClientRequestID()
 	opsErrorLogger := handler.OpsErrorLoggerMiddleware(opsService)
 	endpointNorm := handler.InboundEndpointMiddleware()
+	prepaidRoute := durablePrepaidRouteGuard(cfg.Billing.DurablePrepaid)
+	if cfg.Billing.PrivateModelIdentityEnabled() {
+		prepaidRoute = middleware.PrivateChatGateway()
+	}
+	chatCompletionsHandler := func(c *gin.Context) {
+		if cfg.Billing.DurablePrepaid {
+			h.OpenAIGateway.ChatCompletions(c)
+			return
+		}
+		dispatchOpenAICompatibleGateway(c, h.OpenAIGateway.ChatCompletions, h.Gateway.ChatCompletions)
+	}
 	var videoReadEnabled func(context.Context, *service.APIKey) bool
 	if h != nil && h.OpenAIGateway != nil {
 		videoReadEnabled = h.OpenAIGateway.IsVideoReadBridgeEnabledForAPIKey
@@ -92,7 +104,21 @@ func RegisterGatewayRoutes(
 	isOpenAIOnlyEndpointGatewayPlatform := func(c *gin.Context) bool {
 		return getGroupPlatform(c) == service.PlatformOpenAI
 	}
+	prepaidMediaUnsupported := func(c *gin.Context) bool {
+		if !cfg.Billing.DurablePrepaid {
+			return false
+		}
+		c.JSON(http.StatusForbidden, gin.H{"error": gin.H{"type": "prepaid_route_unsupported", "message": "This media route is unavailable for prepaid billing."}})
+		return true
+	}
 	imagesHandler := func(c *gin.Context) {
+		if getGroupPlatform(c) == service.PlatformNanoGPT && middleware.NanoGPTMediaRoute(c.Request.Method, c.FullPath()) {
+			h.OpenAIGateway.NanoGPTCreateMedia(c, false)
+			return
+		}
+		if prepaidMediaUnsupported(c) {
+			return
+		}
 		switch getGroupPlatform(c) {
 		case service.PlatformOpenAI:
 			h.OpenAIGateway.Images(c)
@@ -109,6 +135,13 @@ func RegisterGatewayRoutes(
 		}
 	}
 	videoGenerationHandler := func(c *gin.Context) {
+		if getGroupPlatform(c) == service.PlatformNanoGPT {
+			h.OpenAIGateway.NanoGPTCreateMedia(c, true)
+			return
+		}
+		if prepaidMediaUnsupported(c) {
+			return
+		}
 		// Video status/content lookups below already allow Composite groups; keep
 		// task creation aligned so composite keys that route to Grok accounts can
 		// submit video generation jobs.
@@ -124,7 +157,19 @@ func RegisterGatewayRoutes(
 			},
 		})
 	}
+	nanoGPTVideoLookup := func(c *gin.Context, content bool) bool {
+		platform := getGroupPlatform(c)
+		if !middleware.NanoGPTMediaRoute(c.Request.Method, c.FullPath()) ||
+			(platform != service.PlatformNanoGPT && (platform != service.PlatformComposite || !strings.HasPrefix(c.Param("request_id"), service.NanoGPTVideoIDPrefix))) {
+			return false
+		}
+		h.OpenAIGateway.NanoGPTVideo(c, content)
+		return true
+	}
 	videoStatusHandler := func(c *gin.Context) {
+		if nanoGPTVideoLookup(c, false) || prepaidMediaUnsupported(c) {
+			return
+		}
 		// Video status requests do not carry a model, so composite groups cannot
 		// be resolved by compositeTargetPlatformMiddleware. Route them through
 		// the Grok handler and let scheduler/account selection enforce capacity.
@@ -141,6 +186,9 @@ func RegisterGatewayRoutes(
 		})
 	}
 	videoContentHandler := func(c *gin.Context) {
+		if nanoGPTVideoLookup(c, true) || prepaidMediaUnsupported(c) {
+			return
+		}
 		// Video content requests do not carry a model, so composite groups cannot
 		// be resolved by compositeTargetPlatformMiddleware. Route them through
 		// the Grok handler just like video status lookups.
@@ -207,6 +255,7 @@ func RegisterGatewayRoutes(
 
 	// API网关（Claude API兼容）
 	gateway := r.Group("/v1")
+	gateway.Use(prepaidRoute)
 	gateway.Use(groupBodyLimit)
 	gateway.Use(clientRequestID)
 	gateway.Use(opsErrorLogger)
@@ -251,9 +300,7 @@ func RegisterGatewayRoutes(
 			h.OpenAIGateway.ResponsesWebSocket(c)
 		})
 		// OpenAI Chat Completions API: auto-route based on group platform
-		gateway.POST("/chat/completions", func(c *gin.Context) {
-			dispatchOpenAICompatibleGateway(c, h.OpenAIGateway.ChatCompletions, h.Gateway.ChatCompletions)
-		})
+		gateway.POST("/chat/completions", chatCompletionsHandler)
 		gateway.POST("/embeddings", func(c *gin.Context) {
 			if !isOpenAIOnlyEndpointGatewayPlatform(c) {
 				service.MarkOpsClientBusinessLimited(c, service.OpsClientBusinessLimitedReasonLocalFeatureGate)
@@ -353,6 +400,7 @@ func RegisterGatewayRoutes(
 
 	// Gemini 原生 API 兼容层（Gemini SDK/CLI 直连）
 	gemini := r.Group("/v1beta")
+	gemini.Use(prepaidRoute)
 	gemini.Use(bodyLimit)
 	gemini.Use(clientRequestID)
 	gemini.Use(opsErrorLogger)
@@ -383,7 +431,7 @@ func RegisterGatewayRoutes(
 	// 根路径别名共用中间件链：白名单准入在 apiKeyAuth 之后、compositeTarget
 	// 之前，避免逐条路由手工维护链导致漏挂。
 	rootRoute := func(method, path string, limit gin.HandlerFunc, handler gin.HandlerFunc) {
-		r.Handle(method, path, limit, clientRequestID, opsErrorLogger, endpointNorm, gin.HandlerFunc(apiKeyAuth), groupModelAllowlist, rejectConflictingFields, compositeTarget, requireGroupAnthropic, handler)
+		r.Handle(method, path, prepaidRoute, limit, clientRequestID, opsErrorLogger, endpointNorm, gin.HandlerFunc(apiKeyAuth), groupModelAllowlist, rejectConflictingFields, compositeTarget, requireGroupAnthropic, handler)
 	}
 	for _, prefix := range []string{"/api/v3", "/v3", "/v1", ""} {
 		rootRoute(http.MethodPost, prefix+"/contents/generations/tasks", bodyLimit, h.OpenAIGateway.SeedanceTasks)
@@ -402,7 +450,7 @@ func RegisterGatewayRoutes(
 	rootRoute(http.MethodGet, "/models/:model", bodyLimit, h.Gateway.Models)
 	rootRoute(http.MethodPost, "/messages/count_tokens", bodyLimit, countTokensHandler)
 	codexDirect := r.Group("/backend-api/codex")
-	codexDirect.Use(groupBodyLimit, clientRequestID, opsErrorLogger, endpointNorm, gin.HandlerFunc(apiKeyAuth), groupModelAllowlist, rejectConflictingFields, compositeTarget, requireGroupAnthropic)
+	codexDirect.Use(prepaidRoute, groupBodyLimit, clientRequestID, opsErrorLogger, endpointNorm, gin.HandlerFunc(apiKeyAuth), groupModelAllowlist, rejectConflictingFields, compositeTarget, requireGroupAnthropic)
 	{
 		codexDirect.POST("/realtime/calls", h.OpenAIGateway.Live)
 		codexDirect.GET("/:call_id", h.OpenAIGateway.LiveSideband)
@@ -415,9 +463,7 @@ func RegisterGatewayRoutes(
 		codexDirect.GET("/models", codexModelsHandler)
 	}
 	// OpenAI Chat Completions API（不带v1前缀的别名）— auto-route based on group platform
-	rootRoute(http.MethodPost, "/chat/completions", bodyLimit, func(c *gin.Context) {
-		dispatchOpenAICompatibleGateway(c, h.OpenAIGateway.ChatCompletions, h.Gateway.ChatCompletions)
-	})
+	rootRoute(http.MethodPost, "/chat/completions", bodyLimit, chatCompletionsHandler)
 	rootRoute(http.MethodPost, "/embeddings", textBodyLimit, func(c *gin.Context) {
 		if !isOpenAIOnlyEndpointGatewayPlatform(c) {
 			service.MarkOpsClientBusinessLimited(c, service.OpsClientBusinessLimitedReasonLocalFeatureGate)
@@ -501,10 +547,11 @@ func RegisterGatewayRoutes(
 	})
 
 	// Antigravity 模型列表
-	r.GET("/antigravity/models", gin.HandlerFunc(apiKeyAuth), requireGroupAnthropic, h.Gateway.AntigravityModels)
+	r.GET("/antigravity/models", prepaidRoute, gin.HandlerFunc(apiKeyAuth), requireGroupAnthropic, h.Gateway.AntigravityModels)
 
 	// Antigravity 专用路由（仅使用 antigravity 账户，不混合调度）
 	antigravityV1 := r.Group("/antigravity/v1")
+	antigravityV1.Use(prepaidRoute)
 	antigravityV1.Use(bodyLimit)
 	antigravityV1.Use(clientRequestID)
 	antigravityV1.Use(opsErrorLogger)
@@ -522,6 +569,7 @@ func RegisterGatewayRoutes(
 	}
 
 	antigravityV1Beta := r.Group("/antigravity/v1beta")
+	antigravityV1Beta.Use(prepaidRoute)
 	antigravityV1Beta.Use(bodyLimit)
 	antigravityV1Beta.Use(clientRequestID)
 	antigravityV1Beta.Use(opsErrorLogger)
@@ -537,6 +585,23 @@ func RegisterGatewayRoutes(
 		antigravityV1Beta.POST("/models/*modelAction", h.Gateway.GeminiV1BetaModels)
 	}
 
+}
+
+func durablePrepaidRouteGuard(enabled bool) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if enabled {
+			path := c.FullPath()
+			chat := c.Request.Method == http.MethodPost && (path == "/v1/chat/completions" || path == "/chat/completions")
+			localUsage := c.Request.Method == http.MethodGet && (path == "/v1/usage" || path == "/v1/sub2api/billing")
+			if !chat && !localUsage && !middleware.NanoGPTMediaRoute(c.Request.Method, path) {
+				c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": gin.H{
+					"type": "prepaid_route_unsupported", "message": "This endpoint does not support durable prepaid billing.",
+				}})
+				return
+			}
+		}
+		c.Next()
+	}
 }
 
 func dispatchCodexModelsGateway(c *gin.Context, openAIHandler, generatedHandler gin.HandlerFunc) {
@@ -766,7 +831,8 @@ func compositeTargetPlatformMiddleware(
 				}
 			}
 			c.Request = c.Request.WithContext(service.WithCompositeRouteDecision(c.Request.Context(), decision))
-			if upstreamModel := strings.TrimSpace(decision.UpstreamModel); upstreamModel != "" && upstreamModel != model && gjson.ValidBytes(body) {
+			nativeNanoGPTMedia := decision.TargetPlatform == service.PlatformNanoGPT && middleware.NanoGPTMediaRoute(c.Request.Method, routePath)
+			if upstreamModel := strings.TrimSpace(decision.UpstreamModel); !c.GetBool(privatechat.RouteKey) && !nativeNanoGPTMedia && upstreamModel != "" && upstreamModel != model && gjson.ValidBytes(body) {
 				if _, modelPath := requestmodel.JSONModelPathForRoute(routePath, body); modelPath != "" {
 					body = service.RewriteCompositeRequestModel(body, modelPath, upstreamModel)
 				}

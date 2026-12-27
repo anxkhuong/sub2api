@@ -427,7 +427,7 @@ func TestFinishRefundPendingMarksOrderPendingAndHoldsDeduction(t *testing.T) {
 		SetUserEmail(user.Email).
 		SetUserName(user.Username).
 		SetAmount(100).
-		SetPayAmount(100).
+		SetPayAmount(81.25).
 		SetFeeRate(0).
 		SetRechargeCode("REFUND-PENDING-ORDER").
 		SetOutTradeNo("sub2_refund_pending_order").
@@ -457,7 +457,7 @@ func TestFinishRefundPendingMarksOrderPendingAndHoldsDeduction(t *testing.T) {
 		OrderID:         order.ID,
 		Order:           order,
 		RefundAmount:    40,
-		GatewayAmount:   40,
+		GatewayAmount:   32.5,
 		Reason:          "gateway accepted but not final",
 		Force:           true,
 		DeductionType:   payment.DeductionTypeBalance,
@@ -490,6 +490,7 @@ func TestFinishRefundPendingMarksOrderPendingAndHoldsDeduction(t *testing.T) {
 	require.True(t, detail.DeductionHeld)
 	require.Equal(t, payment.DeductionTypeBalance, detail.DeductionType)
 	require.Equal(t, 40.0, detail.BalanceDeducted)
+	require.Equal(t, "32.50", detail.GatewayAmount)
 	successAudits, err := client.PaymentAuditLog.Query().
 		Where(paymentauditlog.OrderIDEQ(strconv.FormatInt(order.ID, 10)), paymentauditlog.ActionEQ("REFUND_SUCCESS")).
 		Count(ctx)
@@ -637,6 +638,34 @@ func TestQueryAndFinalizeRefundPassesPendingAuditTimeToProvider(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "rf_test", prov.lastQuery.RefundID)
 	require.True(t, pendingAudit.CreatedAt.Equal(prov.lastQuery.RequestedAt), "RequestedAt = %v, want %v", prov.lastQuery.RequestedAt, pendingAudit.CreatedAt)
+}
+
+func TestQueryAndFinalizeRefundUsesProviderAmount(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		detail string
+		want   string
+	}{
+		{"legacy calculates from original order", `{"deductionRollbackOK":true}`, "12.469"},
+		{"new uses amount sent to provider", `{"gatewayAmount":"12.467","deductionRollbackOK":true}`, "12.467"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := context.Background()
+			client := newPaymentConfigServiceTestClient(t)
+			order := createPendingRefundOrderWithDetailForTest(t, ctx, client, "provider-amount", tc.detail)
+			require.NoError(t, client.PaymentOrder.UpdateOneID(order.ID).
+				SetPayAmount(12.469).
+				SetProviderSnapshot(map[string]any{"currency": "KWD"}).
+				Exec(ctx))
+
+			prov := &refundQueryProviderTestDouble{refundResponse: &payment.RefundResponse{Status: payment.ProviderStatusPending}}
+			defer replacePaymentProviderFactoryForTest(t, prov)()
+			svc := &PaymentService{entClient: client, loadBalancer: &captureLoadBalancer{}, userRepo: &mockUserRepo{}}
+			_, err := svc.QueryAndFinalizeRefund(ctx, order.ID)
+			require.NoError(t, err)
+			require.Equal(t, tc.want, prov.lastQuery.Amount)
+		})
+	}
 }
 
 func TestFinalizePendingRefundSuccessRejectsStaleCallerBeforeSecondDeduction(t *testing.T) {

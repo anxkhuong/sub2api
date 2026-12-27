@@ -80,6 +80,11 @@ func TestUsageBillingRepositoryApply_DeduplicatesBalanceBilling(t *testing.T) {
 	var dedupCount int
 	require.NoError(t, integrationDB.QueryRowContext(ctx, "SELECT COUNT(*) FROM usage_billing_dedup WHERE request_id = $1 AND api_key_id = $2", requestID, apiKey.ID).Scan(&dedupCount))
 	require.Equal(t, 1, dedupCount)
+	var debit string
+	require.NoError(t, integrationDB.QueryRowContext(ctx, `
+		SELECT balance_cost::text FROM usage_billing_settlements
+		WHERE request_id = $1 AND api_key_id = $2 AND user_id = $3`, requestID, apiKey.ID, user.ID).Scan(&debit))
+	require.Equal(t, "1.25000000", debit)
 }
 
 func TestUsageBillingRepositoryApply_DeduplicatesSubscriptionBilling(t *testing.T) {

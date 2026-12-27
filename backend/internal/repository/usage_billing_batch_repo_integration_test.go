@@ -114,6 +114,8 @@ type batchBillingState struct {
 	qUsed, qDailyUsed, qWeeklyUsed string
 	subDaily, subWeekly, subMonth  string
 	dedupRows                      int
+	settledRows                    int
+	settledBalance, settledSub     string
 	pOutbox, qOutbox               int
 }
 
@@ -141,6 +143,10 @@ func readBatchBillingState(t *testing.T, ctx context.Context, f batchBillingFixt
 	q(&s.subWeekly, "SELECT weekly_usage_usd::text FROM user_subscriptions WHERE id = $1", f.subscriptionID)
 	q(&s.subMonth, "SELECT monthly_usage_usd::text FROM user_subscriptions WHERE id = $1", f.subscriptionID)
 	q(&s.dedupRows, "SELECT COUNT(*) FROM usage_billing_dedup WHERE api_key_id IN ($1, $2)", f.keyA, f.keyB)
+	err := integrationDB.QueryRowContext(ctx, `
+		SELECT count(*), coalesce(sum(balance_cost), 0)::text, coalesce(sum(subscription_cost), 0)::text
+		FROM usage_billing_settlements WHERE user_id = $1`, f.userID).Scan(&s.settledRows, &s.settledBalance, &s.settledSub)
+	require.NoError(t, err)
 	q(&s.pOutbox, "SELECT COUNT(*) FROM scheduler_outbox WHERE event_type = $1 AND account_id = $2", service.SchedulerOutboxEventAccountChanged, f.accountP)
 	q(&s.qOutbox, "SELECT COUNT(*) FROM scheduler_outbox WHERE event_type = $1 AND account_id = $2", service.SchedulerOutboxEventAccountChanged, f.accountQ)
 	return s
@@ -196,6 +202,9 @@ func TestUsageBillingRepositoryApplyBatch_MatchesSequentialApply(t *testing.T) {
 	seqState.pOutbox, seqState.qOutbox, batchState.pOutbox, batchState.qOutbox = 0, 0, 0, 0
 	require.Equal(t, seqState, batchState)
 	require.Equal(t, len(steps), batchState.dedupRows)
+	require.Equal(t, len(steps), batchState.settledRows)
+	require.Equal(t, "11.60000003", batchState.settledBalance)
+	require.Equal(t, "1.00000000", batchState.settledSub)
 	require.Equal(t, service.StatusAPIKeyQuotaExhausted, batchState.keyAStatus)
 }
 
@@ -269,6 +278,28 @@ func TestUsageBillingRepositoryApplyBatch_RollsBackWholeBatchOnError(t *testing.
 	ctx := context.Background()
 	client := testEntClient(t)
 	repo := NewUsageBillingRepository(client, integrationDB)
+
+	for _, batched := range []bool{false, true} {
+		t.Run(fmt.Sprintf("settlement conflict batched=%v", batched), func(t *testing.T) {
+			f := newBatchBillingFixture(t, client, 10)
+			cmds := f.commands("settlement-conflict-"+uuid.NewString(), []batchBillingStep{
+				{key: 'A', balance: 1, keyQuota: 1},
+				{key: 'B', balance: 2},
+			})
+			_, err := integrationDB.ExecContext(ctx, `
+				INSERT INTO usage_billing_settlements (request_id, api_key_id, user_id, account_id, balance_cost, subscription_cost)
+				VALUES ($1, $2, $3, $4, 1, 0)`, cmds[0].RequestID, cmds[0].APIKeyID, f.userID, f.accountP)
+			require.NoError(t, err)
+			before := readBatchBillingState(t, ctx, f)
+			if batched {
+				_, err = repo.ApplyBatch(ctx, cmds)
+			} else {
+				_, err = repo.Apply(ctx, cmds[0])
+			}
+			require.ErrorContains(t, err, "record usage billing settlements")
+			require.Equal(t, before, readBatchBillingState(t, ctx, f))
+		})
+	}
 
 	t.Run("deleted user", func(t *testing.T) {
 		f := newBatchBillingFixture(t, client, 10)

@@ -11,9 +11,11 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/pkg/ip"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/openai_compat"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/privatechat"
 	middleware2 "github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
 	"github.com/tidwall/gjson"
 	"go.uber.org/zap"
 )
@@ -75,6 +77,18 @@ func (h *OpenAIGatewayHandler) ChatCompletions(c *gin.Context) {
 		return
 	}
 	reqModel := modelResult.String()
+	privateModel := h.cfg != nil && h.cfg.Billing.PrivateModelIdentityEnabled()
+	if privateModel {
+		if !h.cfg.Billing.AllowsPrivateModelAlias(reqModel) {
+			h.errorResponse(c, http.StatusNotFound, "model_not_found", "This model alias is unavailable")
+			return
+		}
+		body, err = privatechat.NormalizeRequest(body, reqModel)
+		if err != nil {
+			h.errorResponse(c, http.StatusBadRequest, "invalid_request_error", err.Error())
+			return
+		}
+	}
 	ensureCompositeTargetPlatform(c, apiKey, reqModel)
 	if !openAICompatibleTextTargetAllowed(c, apiKey, reqModel) {
 		h.errorResponse(c, http.StatusBadRequest, "invalid_request_error", "Model is not supported by this OpenAI-compatible endpoint for composite groups")
@@ -114,14 +128,20 @@ func (h *OpenAIGatewayHandler) ChatCompletions(c *gin.Context) {
 	}
 
 	// 解析渠道级模型映射
-	channelMapping, _ := h.gatewayService.ResolveChannelMappingAndRestrict(c.Request.Context(), apiKey.GroupID, reqModel)
+	routingModel := reqModel
+	if privateModel {
+		if resolved, ok := service.ResolvedUpstreamModelFromContext(c.Request.Context()); ok {
+			routingModel = resolved
+		}
+	}
+	channelMapping, _ := h.gatewayService.ResolveChannelMappingAndRestrict(c.Request.Context(), apiKey.GroupID, routingModel)
 	// composite 账号池请求：composite 作用域的渠道查找会跨平台行匹配（无 resolved
 	// 平台），映射/限制不可靠。canonical body 保持公开模型、选号也用公开模型；
 	// 平台作用域映射/限制在账号选定后按选中平台解析，非池请求保持原语义。
 	if compositePoolAttemptPolicyApplies(c, apiKey) {
 		channelMapping = service.ChannelMappingResult{MappedModel: reqModel}
 	}
-	forwardModel := openAIChannelForwardModel(channelMapping, reqModel)
+	forwardModel := openAIChannelForwardModel(channelMapping, routingModel)
 
 	if h.errorPassthroughService != nil {
 		service.BindErrorPassthroughService(c, h.errorPassthroughService)
@@ -129,11 +149,41 @@ func (h *OpenAIGatewayHandler) ChatCompletions(c *gin.Context) {
 
 	subscription, _ := middleware2.GetSubscriptionFromContext(c)
 	requestPlatform := openAICompatibleRequestPlatform(c.Request.Context(), apiKey)
+	durablePrepaid := h.cfg != nil && h.cfg.Billing.DurablePrepaid
+	requiredCapability := service.OpenAIEndpointCapabilityChatCompletions
+	var prepaidKey service.PrepaidUsageKey
+	if durablePrepaid {
+		eligibleGroup := apiKey.Group != nil && (apiKey.Group.Platform == service.PlatformOpenAI || apiKey.Group.Platform == service.PlatformNanoGPT ||
+			(privateModel && apiKey.Group.Platform == service.PlatformComposite &&
+				compositeTargetPlatformAllowed(c, apiKey, reqModel, service.PlatformOpenAI, service.PlatformNanoGPT)))
+		if (reqStream && !privateModel) || !eligibleGroup ||
+			apiKey.Group.IsSubscriptionType() || subscription != nil || !gjson.GetBytes(body, "messages").IsArray() {
+			h.errorResponse(c, http.StatusBadRequest, "prepaid_route_unsupported", "This request is outside the configured prepaid Chat Completions scope.")
+			return
+		}
+		requiredCapability = service.OpenAIEndpointCapabilityPrepaidChat
+		id, err := uuid.Parse(c.GetHeader("Idempotency-Key"))
+		if err != nil || id == uuid.Nil {
+			h.errorResponse(c, http.StatusBadRequest, "prepaid_idempotency_key_required", "Provide a nonzero UUID in Idempotency-Key and reuse it when retrying.")
+			return
+		}
+		prepaidKey = service.PrepaidUsageKey{
+			APIKeyID: apiKey.ID, RequestID: "prepaid:" + id.String(), PayloadHash: service.HashUsageRequestPayload(body),
+		}
+		c.Set(service.BillingRequestHeader, prepaidKey.RequestID)
+		c.Header(service.BillingRequestHeader, prepaidKey.RequestID)
+		if err := h.gatewayService.CheckPrepaidChatRetry(c.Request.Context(), prepaidKey, apiKey.User.ID); err != nil {
+			h.writePrepaidChatError(c, err)
+			return
+		}
+	}
 
 	service.SetOpsLatencyMs(c, service.OpsAuthLatencyMsKey, time.Since(requestStart).Milliseconds())
 	routingStart := time.Now()
 
-	userReleaseFunc, acquired := h.acquireResponsesUserSlot(c, subject.UserID, subject.Concurrency, reqStream, &streamStarted, reqLog)
+	// A private stream commits on projected text, not concurrency-queue pings.
+	queueStream := reqStream && !privateModel
+	userReleaseFunc, acquired := h.acquireResponsesUserSlot(c, subject.UserID, subject.Concurrency, queueStream, &streamStarted, reqLog)
 	if !acquired {
 		return
 	}
@@ -152,17 +202,19 @@ func (h *OpenAIGatewayHandler) ChatCompletions(c *gin.Context) {
 	}
 
 	// 余额模式在途预留：防止并发请求在预检时看到同一份余额而集体透支。
-	inflightRelease, err := reserveInflightBalance(c, h.billingCacheService, h.gatewayService, apiKey, subscription, tokenInflightEstimate(reqModel, body))
-	if err != nil {
-		reqLog.Info("openai_chat_completions.inflight_reservation_rejected", zap.Error(err))
-		status, code, message, retryAfter := billingErrorDetails(err)
-		if retryAfter > 0 {
-			c.Header("Retry-After", strconv.Itoa(retryAfter))
+	if !durablePrepaid {
+		inflightRelease, err := reserveInflightBalance(c, h.billingCacheService, h.gatewayService, apiKey, subscription, tokenInflightEstimate(reqModel, body))
+		if err != nil {
+			reqLog.Info("openai_chat_completions.inflight_reservation_rejected", zap.Error(err))
+			status, code, message, retryAfter := billingErrorDetails(err)
+			if retryAfter > 0 {
+				c.Header("Retry-After", strconv.Itoa(retryAfter))
+			}
+			h.handleStreamingAwareError(c, status, code, message, streamStarted)
+			return
 		}
-		h.handleStreamingAwareError(c, status, code, message, streamStarted)
-		return
+		defer inflightRelease()
 	}
-	defer inflightRelease()
 
 	sessionHash := h.gatewayService.GenerateSessionHash(c, body)
 	promptCacheKey := h.gatewayService.ExtractSessionID(c, body)
@@ -173,6 +225,7 @@ func (h *OpenAIGatewayHandler) ChatCompletions(c *gin.Context) {
 	failedAccountIDs := make(map[int64]struct{})
 	sameAccountRetryCount := make(map[int64]int)
 	var lastFailoverErr *service.UpstreamFailoverError
+	var prepaidFailover *service.PrepaidChatFailover
 	var oauth429FailoverState service.OpenAIOAuth429FailoverState
 
 	// 分组利润控制：chat completions 文本入口请求级装门并固定 pricingAt。
@@ -199,7 +252,7 @@ func (h *OpenAIGatewayHandler) ChatCompletions(c *gin.Context) {
 			forwardModel,
 			failedAccountIDs,
 			service.OpenAIUpstreamTransportAny,
-			service.OpenAIEndpointCapabilityChatCompletions,
+			requiredCapability,
 			false,
 			false,
 			true,
@@ -304,7 +357,7 @@ func (h *OpenAIGatewayHandler) ChatCompletions(c *gin.Context) {
 			}
 		}
 
-		accountReleaseFunc, slotResult := h.acquireResponsesAccountSlot(c, apiKey.GroupID, sessionHash, selection, reqStream, &streamStarted, reqLog)
+		accountReleaseFunc, slotResult := h.acquireResponsesAccountSlot(c, apiKey.GroupID, sessionHash, selection, queueStream, &streamStarted, reqLog)
 		if slotResult == openAISlotAcquireProfitVetoed {
 			// 利润终检否决：排除该账号重新选号；否决次数达上限则按无可用账号终止。
 			if !recordOpenAIProfitVeto(failedAccountIDs, account.ID, &profitVetoCount) {
@@ -321,8 +374,8 @@ func (h *OpenAIGatewayHandler) ChatCompletions(c *gin.Context) {
 		forwardStart := time.Now()
 
 		forwardBody := poolPolicyBody
-		if channelMapping.Mapped {
-			forwardBody = h.gatewayService.ReplaceModelInBody(poolPolicyBody, channelMapping.MappedModel)
+		if forwardModel != reqModel {
+			forwardBody = h.gatewayService.ReplaceModelInBody(poolPolicyBody, forwardModel)
 		}
 		// 池请求按选中平台的渠道映射从 poolPolicyBody 派生本次 attempt 的 body：
 		// 公开模型 → 选中平台渠道映射 → 账号 model_mapping（forward 服务内应用）。
@@ -341,6 +394,14 @@ func (h *OpenAIGatewayHandler) ChatCompletions(c *gin.Context) {
 			forwardCtx := c.Request.Context()
 			if isPoolAttempt {
 				forwardCtx = attemptPolicy.AttemptCtx
+			}
+			if durablePrepaid {
+				return h.gatewayService.ForwardPrepaidChat(forwardCtx, c, account, forwardBody, prepaidKey, requestMaxOutputTokens(body), service.OpenAIRecordUsageInput{
+					APIKey: apiKey, User: apiKey.User, APIKeyService: h.apiKeyService,
+					InboundEndpoint: GetInboundEndpoint(c), UserAgent: c.GetHeader("User-Agent"), IPAddress: ip.GetClientIP(c),
+					QuotaPlatform: service.QuotaPlatform(forwardCtx, apiKey), PricingAt: pricingAt,
+					SessionID: service.ExtractClientSessionID(c), ChannelUsageFields: clientRequestedUsageFields(c, attemptPolicy.Mapping, reqModel, ""),
+				}, prepaidFailover)
 			}
 			return h.gatewayService.ForwardAsChatCompletions(forwardCtx, c, account, forwardBody, promptCacheKey, "")
 		}()
@@ -362,6 +423,32 @@ func (h *OpenAIGatewayHandler) ChatCompletions(c *gin.Context) {
 		service.SetOpsLatencyMs(c, service.OpsResponseLatencyMsKey, responseLatencyMs)
 		if err == nil && result != nil && result.FirstTokenMs != nil {
 			service.SetOpsLatencyMs(c, service.OpsTimeToFirstTokenMsKey, int64(*result.FirstTokenMs))
+		}
+		if durablePrepaid {
+			// The native forwarder owns settlement and certifies whether an
+			// unwritten private attempt can transfer its existing hold.
+			if err != nil {
+				reqLog.Warn("openai_chat_completions.prepaid_failed", zap.Error(err))
+				var nextAttempt *service.PrepaidChatFailover
+				if !c.Writer.Written() && !failoverClientGone(c) && switchCount < maxAccountSwitches && errors.As(err, &nextAttempt) {
+					var upstreamFailure *service.UpstreamFailoverError
+					if errors.As(err, &upstreamFailure) && upstreamFailure.ShouldReportAccountScheduleFailure() {
+						h.gatewayService.ReportOpenAIAccountScheduleResult(account, openAIAccountScheduleModel(c, account, reqModel, false, nil), false, nil, err)
+					}
+					prepaidFailover = nextAttempt
+					failedAccountIDs[account.ID] = struct{}{}
+					switchCount++
+					h.gatewayService.RecordOpenAIAccountSwitch()
+					continue
+				}
+				if !c.Writer.Written() {
+					h.writePrepaidChatError(c, err)
+				}
+			} else if result != nil {
+				h.gatewayService.ReportOpenAIAccountScheduleResult(account,
+					openAIAccountScheduleModel(c, account, reqModel, false, result), true, result.FirstTokenMs)
+			}
+			return
 		}
 		// #5148 对齐：错误返回携带的部分 result（流中断前上游已计量的 usage）照常
 		// 入账；failover 错误恒定 result=nil，不会重复计费。
@@ -522,6 +609,19 @@ func (h *OpenAIGatewayHandler) ChatCompletions(c *gin.Context) {
 			zap.Int("switch_count", switchCount),
 		)
 		return
+	}
+}
+
+func (h *OpenAIGatewayHandler) writePrepaidChatError(c *gin.Context, err error) {
+	switch {
+	case errors.Is(err, service.ErrPrepaidRequestConflict):
+		h.errorResponse(c, http.StatusConflict, "prepaid_request_conflict", "Idempotency key is already bound to a different request.")
+	case errors.Is(err, service.ErrPrepaidRequestExists):
+		h.errorResponse(c, http.StatusConflict, "prepaid_request_exists", "Request already accepted. Its response cannot be replayed with this key.")
+	case errors.Is(err, service.ErrInsufficientBalance):
+		h.errorResponse(c, http.StatusPaymentRequired, "insufficient_balance", "Insufficient available balance for this request.")
+	default:
+		h.errorResponse(c, http.StatusServiceUnavailable, "prepaid_usage_unavailable", "Prepaid request could not be completed. Retry with the same idempotency key.")
 	}
 }
 

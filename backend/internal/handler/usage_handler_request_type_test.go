@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/pagination"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/usagestats"
 	middleware2 "github.com/Wei-Shaw/sub2api/internal/server/middleware"
@@ -92,6 +93,46 @@ func newUserUsageRequestTypeTestRouter(repo *userUsageRepoCapture) *gin.Engine {
 	router.GET("/usage/dashboard/models", handler.DashboardModels)
 	router.GET("/usage/dashboard/snapshot-v2", handler.DashboardSnapshotV2)
 	return router
+}
+
+func TestPrivateModelUserUsage(t *testing.T) {
+	cfg := &config.Config{Billing: config.BillingConfig{DurablePrepaid: true, PrivateModelAliases: []string{"chat-pro"}}}
+	settings := service.NewSettingService(nil, cfg)
+	upstream, tier := "vendor-model-1", "vendor-tier"
+	const billingID = "prepaid:a2322f2f-af96-4fe7-8077-0d9eb37b092e"
+	repo := &userUsageRepoCapture{
+		listRows: []service.UsageLog{
+			{AccountID: 19, RequestID: billingID, RequestedModel: "chat-pro", Model: upstream, UpstreamResponseModel: &upstream, ServiceTier: &tier},
+			{AccountID: 21, RequestID: "old-vendor-request", Model: upstream, UpstreamModel: &upstream},
+		},
+		modelStats: []usagestats.ModelStat{{Model: "chat-pro"}, {Model: upstream}},
+	}
+	h := NewUsageHandler(service.NewUsageService(repo, nil, nil, nil), nil, nil, settings, nil)
+	router := gin.New()
+	router.Use(func(c *gin.Context) {
+		c.Set(string(middleware2.ContextKeyUser), middleware2.AuthSubject{UserID: 42})
+	})
+	router.GET("/usage", h.List)
+	router.GET("/usage/errors", h.ListErrors)
+	router.GET("/usage/dashboard/models", h.DashboardModels)
+	get := func(path string) *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
+		return w
+	}
+	usage := get("/usage")
+	require.Equal(t, http.StatusOK, usage.Code)
+	require.Contains(t, usage.Body.String(), `"model":"chat-pro"`)
+	require.Contains(t, usage.Body.String(), `"model":"hidden"`)
+	require.Contains(t, usage.Body.String(), billingID)
+	require.NotContains(t, usage.Body.String(), "vendor")
+	require.NotContains(t, usage.Body.String(), "response_model")
+	require.Equal(t, http.StatusBadRequest, get("/usage?model="+upstream).Code)
+	require.Equal(t, http.StatusForbidden, get("/usage/errors").Code)
+	models := get("/usage/dashboard/models")
+	require.Equal(t, http.StatusOK, models.Code)
+	require.Contains(t, models.Body.String(), `"model":"chat-pro"`)
+	require.NotContains(t, models.Body.String(), upstream)
 }
 
 func TestUserUsageListRequestTypePriority(t *testing.T) {

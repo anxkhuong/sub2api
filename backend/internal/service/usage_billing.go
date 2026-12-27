@@ -17,10 +17,12 @@ var ErrUsageBillingRequestConflict = errors.New("usage billing request fingerpri
 
 // UsageBillingCommand describes one billable request that must be applied at most once.
 type UsageBillingCommand struct {
-	RequestID          string
-	APIKeyID           int64
-	RequestFingerprint string
-	RequestPayloadHash string
+	RequestID                string
+	APIKeyID                 int64
+	RequestFingerprint       string
+	RequestPayloadHash       string
+	PrepaidUpstreamRequestID string
+	GatewayTraceID           string
 
 	UserID              int64
 	AccountID           int64
@@ -171,6 +173,7 @@ type UsageBillingApplyResult struct {
 	Applied              bool
 	APIKeyQuotaExhausted bool
 	NewBalance           *float64           // post-deduction balance (nil = no balance deduction)
+	PrepaidBalanceCost   *float64           // actual capture, including zero, from a prepaid hold
 	BalanceOverdrafted   bool               // true when the sufficient-balance guard missed and debt was still recorded
 	QuotaState           *AccountQuotaState // post-increment quota state (nil = no quota increment)
 }

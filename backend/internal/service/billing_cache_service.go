@@ -762,7 +762,7 @@ func (s *BillingCacheService) CheckBillingEligibility(ctx context.Context, user 
 		if err := s.checkSubscriptionEligibility(ctx, user.ID, group, subscription); err != nil {
 			return err
 		}
-	} else {
+	} else if s.cfg == nil || !s.cfg.Billing.DurablePrepaid {
 		if err := s.checkBalanceEligibility(ctx, user.ID); err != nil {
 			return err
 		}

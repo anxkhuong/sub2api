@@ -89,6 +89,15 @@ func (r *usageBillingRepository) ApplyBatch(ctx context.Context, cmds []*service
 	if err := applyUsageBillingBatchAccountQuotas(ctx, tx, cmds, applied, outcomes); err != nil {
 		return nil, err
 	}
+	settled := make([]*service.UsageBillingCommand, 0, len(cmds))
+	for i, cmd := range cmds {
+		if applied[i] {
+			settled = append(settled, cmd)
+		}
+	}
+	if err := recordUsageBillingSettlements(ctx, tx, settled...); err != nil {
+		return nil, err
+	}
 
 	if err := tx.Commit(); err != nil {
 		return nil, err

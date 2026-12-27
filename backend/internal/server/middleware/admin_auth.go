@@ -212,10 +212,17 @@ func validateJWTForAdmin(
 		return false
 	}
 
-	// 检查管理员权限
 	if !user.IsAdmin() {
-		AbortWithError(c, 403, "FORBIDDEN", "Admin access required")
-		return false
+		policy, ok := adminaccess.OperatorPolicy(user.Role)
+		path := c.FullPath()
+		method := c.Request.Method
+		selfCompliance := (method == "GET" && path == "/api/v1/admin/compliance") ||
+			(method == "POST" && path == "/api/v1/admin/compliance/accept")
+		if !ok || (!selfCompliance && !adminaccess.RouteAllowed(policy, method, path)) {
+			AbortWithError(c, 403, "FORBIDDEN", "Admin access required")
+			return false
+		}
+		c.Request = c.Request.WithContext(adminaccess.WithOperatorPolicy(c.Request.Context(), user.ID, policy))
 	}
 
 	c.Set(string(ContextKeyUser), AuthSubject{

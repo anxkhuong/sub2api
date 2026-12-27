@@ -281,8 +281,9 @@ func (s *GatewayService) ForwardAsChatCompletions(
 	var result *ForwardResult
 	var handleErr error
 	if clientStream {
-		writerSizeBeforeStream := c.Writer.Size()
+		writerSizeBeforeStream := OpenAICompactKeepaliveAdjustedWrittenSize(c)
 		result, handleErr = s.handleCCStreamingFromAnthropic(resp, c, originalModel, mappedModel, reasoningEffort, startTime)
+		outputStarted := OpenAICompactKeepaliveAdjustedWrittenSize(c) != writerSizeBeforeStream
 		var sseErr *sseStreamErrorEventError
 		switch {
 		case errors.As(handleErr, &sseErr):
@@ -301,14 +302,25 @@ func (s *GatewayService) ForwardAsChatCompletions(
 					msg = "Request blocked by upstream safeguards"
 				}
 				setOpsUpstreamError(c, http.StatusBadRequest, msg, truncateString(sseErr.RawData, 2048))
-				if c.Writer.Size() == writerSizeBeforeStream {
+				if !outputStarted && !IsResponseCommitted(c) {
 					writeGatewayCCError(c, http.StatusBadRequest, "invalid_request_error", msg)
 				}
 				return result, fmt.Errorf("claude safeguard: %s", msg)
 			}
-			return nil, s.sseStreamErrorEventFailover(ctx, c, account, resp, sseErr.RawData, mappedModel, c.Writer.Size() != writerSizeBeforeStream)
+			if outputStarted || IsResponseCommitted(c) {
+				return result, handleErr
+			}
+			return nil, s.sseStreamErrorEventFailover(ctx, c, account, resp, sseErr.RawData, mappedModel, false)
 		case errors.Is(handleErr, errAnthropicNativeStreamIdle) && s.rateLimitService != nil:
 			s.rateLimitService.HandleStreamTimeout(ctx, account, originalModel)
+		}
+		if handleErr != nil && !outputStarted && !IsResponseCommitted(c) && ctx.Err() == nil &&
+			!errors.Is(handleErr, bufio.ErrTooLong) && !errors.Is(handleErr, errOpenAIFirstOutputStageLimit) {
+			status := http.StatusBadGateway
+			if errors.Is(handleErr, errAnthropicNativeStreamIdle) || errors.Is(handleErr, context.DeadlineExceeded) {
+				status = http.StatusGatewayTimeout
+			}
+			return nil, &UpstreamFailoverError{StatusCode: status, ResponseBody: gatewayTransportFailoverBody}
 		}
 	} else {
 		result, handleErr = s.handleCCBufferedFromAnthropic(resp, c, originalModel, mappedModel, reasoningEffort, startTime)
@@ -568,14 +580,22 @@ func (s *GatewayService) handleCCStreamingFromAnthropic(
 	observer := beginUpstreamResponseModelObservation(c)
 	requestID := resp.Header.Get("x-request-id")
 
-	if s.responseHeaderFilter != nil {
-		responseheaders.WriteFilteredHeaders(c.Writer.Header(), resp.Header, s.responseHeaderFilter)
+	prepareStreamHeaders := func() {
+		c.Writer.Header().Set("Content-Type", "text/event-stream")
+		c.Writer.Header().Set("Cache-Control", "no-cache")
+		c.Writer.Header().Set("Connection", "keep-alive")
+		c.Writer.Header().Set("X-Accel-Buffering", "no")
+		c.Writer.WriteHeader(http.StatusOK)
 	}
-	c.Writer.Header().Set("Content-Type", "text/event-stream")
-	c.Writer.Header().Set("Cache-Control", "no-cache")
-	c.Writer.Header().Set("Connection", "keep-alive")
-	c.Writer.Header().Set("X-Accel-Buffering", "no")
-	c.Writer.WriteHeader(http.StatusOK)
+	startOutput := func() {
+		if c.Writer.Written() {
+			return
+		}
+		if s.responseHeaderFilter != nil {
+			responseheaders.WriteFilteredHeaders(c.Writer.Header(), resp.Header, s.responseHeaderFilter)
+		}
+		prepareStreamHeaders()
+	}
 
 	// Use Anthropic→Responses state machine, then convert Responses→CC
 	anthState := apicompat.NewAnthropicEventToResponsesState()
@@ -589,7 +609,10 @@ func (s *GatewayService) handleCCStreamingFromAnthropic(
 	var usage ClaudeUsage
 	var firstTokenMs *int
 	firstChunk := true
-	writerSizeBeforeStream := c.Writer.Size()
+	outputStarted := false
+	preamble := newDefaultOpenAIFirstOutputStage()
+	defer func() { _ = preamble.Close() }()
+	var stagingErr error
 
 	stream := newAnthropicCompatStream(s.cfg, c, resp, "forward_as_cc", requestID)
 	defer stream.stop()
@@ -620,6 +643,17 @@ func (s *GatewayService) handleCCStreamingFromAnthropic(
 		// Reverse tool name mapping: fake → real, per-chunk bytes.Replace.
 		// c 可能持有请求侧注入的 ToolNameRewrite；无则仅做静态前缀还原。
 		out := reverseToolNamesIfPresentString(c, sse)
+		if !outputStarted {
+			if !chatChunkStartsResponsesOutput(&chunk) && chunk.Usage == nil && !ccChunkHasFinishReason(chunk) {
+				_, stagingErr = preamble.WriteString(out)
+				return false
+			}
+			outputStarted = true
+			startOutput()
+			if err := preamble.CommitTo(c.Writer); err != nil {
+				return true
+			}
+		}
 		if _, err := fmt.Fprint(c.Writer, out); err != nil {
 			return true // client disconnected
 		}
@@ -634,10 +668,15 @@ func (s *GatewayService) handleCCStreamingFromAnthropic(
 			if stream.clientDisconnected {
 				return
 			}
-			if _, err := fmt.Fprint(c.Writer, ": ping\n\n"); err != nil {
+			if !c.Writer.Written() {
+				prepareStreamHeaders()
+			}
+			n, err := fmt.Fprint(c.Writer, ": ping\n\n")
+			if err != nil {
 				stream.markClientDisconnected()
 				return
 			}
+			recordOpenAIStreamKeepaliveBytes(c, n)
 			c.Writer.Flush()
 			return
 		}
@@ -673,12 +712,17 @@ func (s *GatewayService) handleCCStreamingFromAnthropic(
 					stream.markClientDisconnected()
 					return
 				}
+				if stagingErr != nil {
+					return
+				}
 			}
 		}
-		c.Writer.Flush()
+		if outputStarted {
+			c.Writer.Flush()
+		}
 	}
 
-	for {
+	for stagingErr == nil {
 		line, ok := stream.nextLine()
 		if !ok {
 			break
@@ -727,14 +771,26 @@ func (s *GatewayService) handleCCStreamingFromAnthropic(
 		}
 	}
 
-	flushToolNameCarry(c, c.Writer.Size() != writerSizeBeforeStream, toolNameRestorer, processAnthropicEvent)
+	flushToolNameCarry(c, outputStarted, toolNameRestorer, processAnthropicEvent)
+	if stagingErr != nil {
+		return nil, stagingErr
+	}
 	if stream.upstreamErrPayload != "" {
 		MarkClaudeSafeguardError(c, "", http.StatusOK, []byte(stream.upstreamErrPayload), &usage)
 	}
 	if failure := stream.failure(); failure != nil {
-		return finishAnthropicCompatStreamFailure(c, writerSizeBeforeStream, failure, resultWithUsage(), func() {
-			writeAnthropicCompatCCStreamFailure(c, failure)
-		})
+		var sseErr *sseStreamErrorEventError
+		if errors.As(failure.err, &sseErr) && usage.hasObservedTokens() {
+			sseErr.ObservedUsage = &usage
+		}
+		if !outputStarted {
+			return nil, failure.err
+		}
+		writeAnthropicCompatCCStreamFailure(c, failure)
+		if !usage.hasObservedTokens() {
+			return nil, failure.err
+		}
+		return resultWithUsage(), failure.err
 	}
 	if stream.clientDisconnected {
 		return resultWithUsage(), nil
@@ -754,10 +810,25 @@ func (s *GatewayService) handleCCStreamingFromAnthropic(
 	}
 
 	// Write [DONE] marker
+	if !outputStarted {
+		startOutput()
+		if err := preamble.CommitTo(c.Writer); err != nil {
+			return resultWithUsage(), err
+		}
+	}
 	fmt.Fprint(c.Writer, "data: [DONE]\n\n") //nolint:errcheck
 	c.Writer.Flush()
 
 	return resultWithUsage(), nil
+}
+
+func ccChunkHasFinishReason(chunk apicompat.ChatCompletionsChunk) bool {
+	for _, choice := range chunk.Choices {
+		if choice.FinishReason != nil {
+			return true
+		}
+	}
+	return false
 }
 
 // writeGatewayCCError writes an error in OpenAI Chat Completions format for

@@ -186,6 +186,25 @@ func TestValidateMinOutputTokensMinimum(t *testing.T) {
 	require.EqualError(t, cfg.Validate(), "gateway.min_output_tokens must be at least 16")
 }
 
+func TestPrivateModelAliasesConfig(t *testing.T) {
+	resetViperWithJWTSecret(t)
+	cfg, err := Load()
+	require.NoError(t, err)
+	require.False(t, cfg.Billing.PrivateModelIdentityEnabled())
+
+	cfg.Billing.PrivateModelAliases = []string{"chat-pro"}
+	require.ErrorContains(t, cfg.Validate(), "requires billing.durable_prepaid")
+	cfg.Billing.DurablePrepaid = true
+	require.NoError(t, cfg.Validate())
+	require.True(t, cfg.Billing.AllowsPrivateModelAlias("chat-pro"))
+	require.False(t, cfg.Billing.AllowsPrivateModelAlias("CHAT-PRO"))
+
+	for _, aliases := range [][]string{{"chat-pro", "chat-pro"}, {"*"}, {"Chat Pro"}} {
+		cfg.Billing.PrivateModelAliases = aliases
+		require.ErrorContains(t, cfg.Validate(), "must be a unique, lowercase model ID")
+	}
+}
+
 func TestLoadTimezonePrecedence(t *testing.T) {
 	tests := []struct {
 		name         string

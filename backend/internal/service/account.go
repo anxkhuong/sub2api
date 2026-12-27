@@ -89,6 +89,7 @@ const OpenAIIgnoreDefaultServiceTierDowngradeExtraKey = "openai_ignore_default_s
 
 const (
 	OpenAIEndpointCapabilityChatCompletions OpenAIEndpointCapability = "chat_completions"
+	OpenAIEndpointCapabilityPrepaidChat     OpenAIEndpointCapability = "prepaid_chat"
 	OpenAIEndpointCapabilityEmbeddings      OpenAIEndpointCapability = "embeddings"
 	OpenAIEndpointCapabilityAlphaSearch     OpenAIEndpointCapability = "alpha_search"
 	OpenAIEndpointCapabilityLive            OpenAIEndpointCapability = "live"
@@ -1720,6 +1721,9 @@ func (a *Account) GetAPIProtocol() string {
 	if a == nil || !a.IsMultiProtocolAPIKey() {
 		return APIProtocolChatCompletions
 	}
+	if a.Platform == PlatformNanoGPT {
+		return APIProtocolChatCompletions
+	}
 	switch strings.TrimSpace(a.GetCredential("api_protocol")) {
 	case APIProtocolAdaptive:
 		return APIProtocolAdaptive
@@ -2098,6 +2102,9 @@ func (a *Account) SupportsOpenAIEndpointCapability(capability OpenAIEndpointCapa
 	if a == nil {
 		return false
 	}
+	if capability == OpenAIEndpointCapabilityNanoGPTMedia {
+		return a.Platform == PlatformNanoGPT && a.Type == AccountTypeAPIKey && !a.IsShadow()
+	}
 	if capability == OpenAIEndpointCapabilitySeedance {
 		configured, _ := a.openAIEndpointCapabilitySet()
 		return configured["seedance"] && a.Platform == PlatformOpenAI && a.Type == AccountTypeAPIKey &&
@@ -2108,6 +2115,13 @@ func (a *Account) SupportsOpenAIEndpointCapability(capability OpenAIEndpointCapa
 	}
 	if !a.IsOpenAICompatible() {
 		return false
+	}
+	if capability == OpenAIEndpointCapabilityPrepaidChat {
+		if a.Type != AccountTypeAPIKey || (a.Platform != PlatformOpenAI && a.Platform != PlatformNanoGPT) ||
+			resolveUpstreamProtocol(a, APIProtocolChatCompletions, "", nil) != APIProtocolChatCompletions {
+			return false
+		}
+		capability = OpenAIEndpointCapabilityChatCompletions
 	}
 	if a.IsGrok() {
 		switch capability {
