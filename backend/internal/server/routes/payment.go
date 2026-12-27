@@ -102,6 +102,9 @@ func RegisterPaymentRoutes(
 		adminGroup.GET("/config", adminPaymentHandler.GetConfig)
 		adminGroup.PUT("/config", adminPaymentHandler.UpdateConfig)
 
+		adminGroup.GET("/bank-transfers", adminPaymentHandler.ListBankTransfers)
+		adminGroup.POST("/bank-transfers/:id/review", adminPaymentHandler.ReviewBankTransfer)
+
 		// Orders
 		adminOrders := adminGroup.Group("/orders")
 		{

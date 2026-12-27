@@ -39,6 +39,17 @@ const routes: RouteRecordRaw[] = [
       title: 'Home'
     }
   },
+  ...[
+    { page: 'terms', titleKey: 'publicSite.terms.title' },
+    { page: 'privacy', titleKey: 'publicSite.privacy.title' },
+    { page: 'refund-policy', titleKey: 'publicSite.refund-policy.title' },
+    { page: 'contact', titleKey: 'publicSite.contact.title' },
+  ].map(({ page, titleKey }) => ({
+    path: '/' + page,
+    name: page,
+    component: () => import('@/views/public/PublicSitePage.vue'),
+    meta: { requiresAuth: false, title: page, titleKey },
+  })),
   {
     path: '/login',
     name: 'Login',
@@ -787,6 +798,7 @@ const BACKEND_MODE_CALLBACK_PATHS = [
 const BACKEND_MODE_PENDING_AUTH_PATHS = ['/register', '/email-verify']
 
 function isBackendModePublicRouteAllowed(path: string, hasPendingAuthSession: boolean): boolean {
+  if (['/terms', '/privacy', '/refund-policy', '/contact'].includes(path.replace(/\/$/, ''))) return true
   if (BACKEND_MODE_ALLOWED_PATHS.some((allowedPath) => path === allowedPath || path.startsWith(allowedPath))) {
     return true
   }

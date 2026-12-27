@@ -1,0 +1,248 @@
+package service
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	entsql "entgo.io/ent/dialect/sql"
+	dbent "github.com/Wei-Shaw/sub2api/ent"
+	"github.com/Wei-Shaw/sub2api/ent/paymentorder"
+	"github.com/Wei-Shaw/sub2api/internal/payment"
+	"github.com/Wei-Shaw/sub2api/internal/payment/provider"
+	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
+)
+
+type BankTransferReview struct {
+	ID         string    `json:"id"`
+	Direction  string    `json:"direction"`
+	Amount     int64     `json:"amount"`
+	Code       string    `json:"code"`
+	BalanceOK  bool      `json:"balance_ok"`
+	OccurredAt time.Time `json:"occurred_at"`
+	Reason     string    `json:"reason"`
+}
+
+func (s *PaymentService) ReceiveBankTransfer(ctx context.Context, transfer *provider.BankTransfer, prefix string) error {
+	tx, err := s.entClient.Tx(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	client := tx.Client()
+	occurredAt := time.Unix(transfer.OccurredAt, 0).UTC()
+	var result sql.Result
+	err = client.Driver().Exec(ctx, `
+		INSERT INTO vietqr_bank_transfers (id, direction, amount, occurred_at, code, balance_ok)
+		VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (id) DO NOTHING`,
+		[]any{transfer.ID, transfer.Direction, transfer.Amount, occurredAt, transfer.Code, transfer.BalanceOK}, &result)
+	if err != nil {
+		return err
+	}
+	count, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+
+	var orderID int64
+	if count == 0 {
+		// The first delivery owns the transaction data. A later delivery can only
+		// retry fulfillment for the order already paired with it.
+		err = bankTransferMatchedOrder(ctx, client, transfer.ID, &orderID)
+	} else {
+		var reason string
+		switch {
+		case transfer.Direction != "in":
+			reason = "outgoing"
+		case !transfer.BalanceOK:
+			reason = "balance_mismatch"
+		case !provider.IsVietQRReference(transfer.Code) || !strings.HasPrefix(transfer.Code, prefix):
+			reason = "unmatched_code"
+		default:
+			orderID, reason, err = s.matchBankTransfer(ctx, client, transfer.ID, transfer.Code, transfer.Amount, occurredAt)
+		}
+		if err == nil && reason != "" {
+			err = client.Driver().Exec(ctx, `UPDATE vietqr_bank_transfers SET reason = $2 WHERE id = $1`,
+				[]any{transfer.ID, reason}, &result)
+		}
+	}
+	if err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	return s.fulfillBankTransfer(ctx, orderID)
+}
+
+func bankTransferMatchedOrder(ctx context.Context, client *dbent.Client, id string, orderID *int64) error {
+	var rows entsql.Rows
+	err := client.Driver().Query(ctx, `SELECT COALESCE(order_id, 0) FROM vietqr_bank_transfers WHERE id = $1`,
+		[]any{id}, &rows)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	if !rows.Next() {
+		return rows.Err()
+	}
+	return rows.Scan(orderID)
+}
+
+func (s *PaymentService) matchBankTransfer(ctx context.Context, client *dbent.Client, id, code string, amount int64, occurredAt time.Time) (int64, string, error) {
+	order, err := client.PaymentOrder.Query().
+		Where(paymentorder.OutTradeNoEQ(code), paymentorder.ProviderKeyEQ(payment.TypeVietQR)).Only(ctx)
+	switch {
+	case dbent.IsNotFound(err):
+		return 0, "unmatched_code", nil
+	case err != nil:
+		return 0, "", err
+	case occurredAt.Unix() < order.CreatedAt.Unix():
+		return 0, "transfer_before_order", nil
+	case float64(amount) != order.PayAmount:
+		return 0, "amount_mismatch", nil
+	}
+	updated, err := client.PaymentOrder.Update().
+		Where(paymentorder.IDEQ(order.ID), paymentorder.StatusIn(OrderStatusPending, OrderStatusCancelled, OrderStatusExpired)).
+		SetStatus(OrderStatusPaid).SetPaymentTradeNo(id).SetPaidAt(time.Now()).ClearFailedAt().ClearFailedReason().Save(ctx)
+	if err != nil {
+		return 0, "", err
+	}
+	if updated == 0 {
+		return 0, "order_unavailable", nil
+	}
+	var result sql.Result
+	if err := client.Driver().Exec(ctx, `
+		UPDATE vietqr_bank_transfers SET status = 'matched', order_id = $2, reason = '' WHERE id = $1`,
+		[]any{id, order.ID}, &result); err != nil {
+		return 0, "", err
+	}
+	if _, err := client.PaymentAuditLog.Create().
+		SetOrderID(fmt.Sprint(order.ID)).SetAction("ORDER_PAID").SetOperator(payment.TypeVietQR).
+		SetDetail(fmt.Sprintf("Bank transfer %s, %d VND", id, amount)).Save(ctx); err != nil {
+		return 0, "", err
+	}
+	return order.ID, "", nil
+}
+
+func (s *PaymentService) fulfillBankTransfer(ctx context.Context, orderID int64) error {
+	if orderID == 0 {
+		return nil
+	}
+	order, err := s.entClient.PaymentOrder.Get(ctx, orderID)
+	if err != nil {
+		return err
+	}
+	switch order.Status {
+	case OrderStatusPaid, OrderStatusRecharging, OrderStatusFailed:
+		return s.executeFulfillment(ctx, orderID)
+	default:
+		return nil
+	}
+}
+
+func (s *PaymentService) ListBankTransferReviews(ctx context.Context, page, size int) ([]BankTransferReview, int64, error) {
+	var countRows entsql.Rows
+	driver := s.entClient.Driver()
+	if err := driver.Query(ctx, `SELECT COUNT(*) FROM vietqr_bank_transfers WHERE status = 'pending_review'`, []any{}, &countRows); err != nil {
+		return nil, 0, err
+	}
+	var total int64
+	if countRows.Next() {
+		if err := countRows.Scan(&total); err != nil {
+			_ = countRows.Close()
+			return nil, 0, err
+		}
+	}
+	countErr := countRows.Err()
+	_ = countRows.Close()
+	if countErr != nil {
+		return nil, 0, countErr
+	}
+
+	var rows entsql.Rows
+	if err := driver.Query(ctx, `
+		SELECT id, direction, amount, code, balance_ok, occurred_at, reason
+		FROM vietqr_bank_transfers WHERE status = 'pending_review'
+		ORDER BY received_at DESC, id LIMIT $1 OFFSET $2`, []any{size, (page - 1) * size}, &rows); err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+	items := make([]BankTransferReview, 0)
+	for rows.Next() {
+		var item BankTransferReview
+		if err := rows.Scan(&item.ID, &item.Direction, &item.Amount, &item.Code, &item.BalanceOK, &item.OccurredAt, &item.Reason); err != nil {
+			return nil, 0, err
+		}
+		items = append(items, item)
+	}
+	return items, total, rows.Err()
+}
+
+func (s *PaymentService) ReviewBankTransfer(ctx context.Context, id, code string, dismiss bool) error {
+	tx, err := s.entClient.Tx(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	client := tx.Client()
+	var rows entsql.Rows
+	err = client.Driver().Query(ctx, `
+		SELECT direction, amount, occurred_at, status, COALESCE(order_id, 0)
+		FROM vietqr_bank_transfers WHERE id = $1 FOR UPDATE`, []any{id}, &rows)
+	if err != nil {
+		return err
+	}
+	var direction, status string
+	var amount, orderID int64
+	var occurredAt time.Time
+	if rows.Next() {
+		err = rows.Scan(&direction, &amount, &occurredAt, &status, &orderID)
+	} else if err = rows.Err(); err == nil {
+		err = sql.ErrNoRows
+	}
+	_ = rows.Close()
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return infraerrors.NotFound("NOT_FOUND", "bank transfer not found")
+		}
+		return err
+	}
+
+	switch {
+	case status == "matched" && !dismiss:
+		// A retry after fulfillment failure can resume the same persisted order.
+		order, err := client.PaymentOrder.Get(ctx, orderID)
+		if err != nil {
+			return err
+		}
+		if order.OutTradeNo != code {
+			return infraerrors.Conflict("INVALID_STATUS", "bank transfer already matched to another order")
+		}
+	case status == "dismissed" && dismiss:
+		return nil
+	case status != "pending_review":
+		return infraerrors.Conflict("INVALID_STATUS", "bank transfer already reviewed")
+	case dismiss:
+		var result sql.Result
+		err = client.Driver().Exec(ctx, `UPDATE vietqr_bank_transfers SET status = 'dismissed' WHERE id = $1`, []any{id}, &result)
+	case direction != "in" || !provider.IsVietQRReference(code):
+		return infraerrors.BadRequest("INVALID_INPUT", "an incoming transfer and valid VietQR order code are required")
+	default:
+		var reason string
+		orderID, reason, err = s.matchBankTransfer(ctx, client, id, code, amount, occurredAt)
+		if err == nil && reason != "" {
+			return infraerrors.Conflict("BANK_TRANSFER_ORDER_MISMATCH", reason)
+		}
+	}
+	if err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	return s.fulfillBankTransfer(ctx, orderID)
+}

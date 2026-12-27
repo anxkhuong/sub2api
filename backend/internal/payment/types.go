@@ -21,7 +21,11 @@ const (
 	TypeLink         PaymentType = "link"
 	TypeEasyPay      PaymentType = "easypay"
 	TypeAirwallex    PaymentType = "airwallex"
+	TypeVietQR       PaymentType = "vietqr"
 )
+
+// MaxVietQRAmount is the largest whole VND amount that fits the QR amount field.
+const MaxVietQRAmount = 9_999_999_999_999
 
 // Order status constants shared across payment and service layers.
 const (

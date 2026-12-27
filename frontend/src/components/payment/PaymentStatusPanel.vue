@@ -133,8 +133,8 @@
                 <span class="font-semibold tabular-nums text-gray-900 dark:text-white">{{ countdownDisplay }}</span>
               </div>
             </div>
-            <div :class="['relative rounded-lg border-2 p-4', qrBorderClass]">
-              <canvas ref="qrCanvas" class="mx-auto"></canvas>
+            <div :class="['relative max-w-full rounded-lg border-2 p-4', qrBorderClass]">
+              <canvas ref="qrCanvas" class="mx-auto h-auto max-w-full"></canvas>
               <div class="pointer-events-none absolute inset-0 flex items-center justify-center">
                 <span :class="['rounded-full p-2 shadow ring-2 ring-white', qrLogoBgClass]">
                   <img :src="qrLogoIcon" alt="" class="h-5 w-5 brightness-0 invert" />
@@ -175,16 +175,23 @@
       <div class="card p-6">
         <div class="flex flex-col items-center space-y-4">
           <p class="text-lg font-semibold text-gray-900 dark:text-white">{{ scanTitle }}</p>
-          <div :class="['relative rounded-lg border-2 p-4', qrBorderClass]">
-            <canvas ref="qrCanvas" class="mx-auto"></canvas>
+          <div :class="['relative max-w-full rounded-lg border-2 p-4', qrBorderClass]">
+            <canvas ref="qrCanvas" class="mx-auto h-auto max-w-full"></canvas>
             <!-- Brand logo overlay -->
-            <div class="pointer-events-none absolute inset-0 flex items-center justify-center">
+            <div v-if="!isVietqr" class="pointer-events-none absolute inset-0 flex items-center justify-center">
               <span :class="['rounded-full p-2 shadow ring-2 ring-white', qrLogoBgClass]">
                 <img :src="qrLogoIcon" alt="" class="h-5 w-5 brightness-0 invert" />
               </span>
             </div>
           </div>
           <p v-if="scanHint" class="text-center text-sm text-gray-500 dark:text-gray-400">{{ scanHint }}</p>
+          <template v-if="isVietqr">
+            <div class="text-center">
+              <p class="text-lg font-semibold">{{ displayPaymentAmount }}</p>
+              <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">{{ t('payment.qr.transferReference') }} <strong class="font-mono">{{ displayOrderNumber }}</strong></p>
+            </div>
+            <button type="button" class="btn btn-secondary text-sm" @click="saveQRCode">{{ t('payment.qr.saveQRCode') }}</button>
+          </template>
           <button v-if="payUrl" class="btn btn-secondary text-sm" @click="reopenPopup">
             {{ t('payment.qr.openPayWindow') }}
           </button>
@@ -298,6 +305,7 @@ const VERIFY_RETRY_MAX_ATTEMPTS = 6
 
 const isAlipay = computed(() => isBuiltInAlipayMethod(props.paymentType))
 const isWxpay = computed(() => isBuiltInWxpayMethod(props.paymentType))
+const isVietqr = computed(() => props.paymentType === 'vietqr')
 const isMobileAlipayDeepLink = computed(() => props.mobileAlipayDeepLink === true && isAlipay.value && !!qrUrl.value)
 const showQRCode = computed(() => !!qrUrl.value && (!isMobileAlipayDeepLink.value || deepLinkFallbackVisible.value))
 
@@ -322,12 +330,14 @@ const qrLogoIcon = computed(() => {
 const scanTitle = computed(() => {
   if (isAlipay.value) return t('payment.qr.scanAlipay')
   if (isWxpay.value) return t('payment.qr.scanWxpay')
+  if (isVietqr.value) return t('payment.methods.vietqr')
   return t('payment.qr.scanToPay')
 })
 
 const scanHint = computed(() => {
   if (isAlipay.value) return t('payment.qr.scanAlipayHint')
   if (isWxpay.value) return t('payment.qr.scanWxpayHint')
+  if (isVietqr.value) return t('payment.qr.scanVietqrHint')
   return ''
 })
 
@@ -367,7 +377,7 @@ async function renderQR() {
   await nextTick()
   if (!showQRCode.value || !qrCanvas.value || !qrUrl.value) return
   await QRCode.toCanvas(qrCanvas.value, qrUrl.value, {
-    width: 220, margin: 2,
+    width: 220, margin: isVietqr.value ? 4 : 2,
     errorCorrectionLevel: 'M',
   })
 }
@@ -391,7 +401,7 @@ function saveQRCode() {
   if (!canvas) return
   const link = document.createElement('a')
   link.href = canvas.toDataURL('image/png')
-  link.download = `alipay-${props.outTradeNo || props.orderId}.png`
+  link.download = `${isVietqr.value ? 'vietqr' : 'alipay'}-${props.outTradeNo || props.orderId}.png`
   document.body.appendChild(link)
   link.click()
   link.remove()

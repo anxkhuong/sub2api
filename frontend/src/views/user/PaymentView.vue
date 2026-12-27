@@ -65,8 +65,9 @@
                 :bonus-tiers="rechargeBonusTiers"
                 :bonus-mode="rechargeBonusMode"
                 :multiplier="balanceRechargeMultiplier"
-                :currency="selectedCurrency"
+                :currency="rechargeInputCurrency"
               />
+              <p v-if="selectedVietqrRate" class="mt-3 text-sm text-gray-500 dark:text-gray-400">{{ t('payment.vietqrRate', { rate: formatSelectedPaymentAmount(selectedVietqrRate) }) }}</p>
               <p v-if="amountError" class="mt-2 text-xs text-amber-600 dark:text-amber-300">{{ amountError }}</p>
             </div>
             <div v-if="enabledMethods.length >= 1" class="card p-6">
@@ -80,11 +81,11 @@
               <div class="space-y-2 text-sm">
                 <div class="flex justify-between">
                   <span class="text-gray-500 dark:text-gray-400">{{ t('payment.paymentAmount') }}</span>
-                  <span :class="discountAmount > 0 ? 'text-gray-400 line-through dark:text-gray-500' : 'text-gray-900 dark:text-white'">{{ formatSelectedPaymentAmount(validAmount) }}</span>
+                  <span :class="discountAmount > 0 ? 'text-gray-400 line-through dark:text-gray-500' : 'text-gray-900 dark:text-white'">{{ formatSelectedPaymentAmount(bankAmount(validAmount, selectedVietqrRate)) }}</span>
                 </div>
                 <div v-if="discountAmount > 0" class="flex justify-between" data-testid="recharge-discount-row">
                   <span class="text-gray-500 dark:text-gray-400">{{ t('payment.rechargeBonus.discountLabelWithPercent', { percent: formatRechargeBonusNumber(bonusQuote.percent) }) }}</span>
-                  <span class="font-medium text-red-600 dark:text-red-400">-{{ formatSelectedPaymentAmount(discountAmount) }}</span>
+                  <span class="font-medium text-red-600 dark:text-red-400">-{{ formatSelectedPaymentAmount(bankAmount(discountAmount, selectedVietqrRate)) }}</span>
                 </div>
                 <div v-if="feeRate > 0" class="flex justify-between">
                   <span class="text-gray-500 dark:text-gray-400">{{ t('payment.fee') }} ({{ feeRate }}%)</span>
@@ -103,7 +104,7 @@
                   <span :class="bonusQuote.percent > 0 ? 'font-semibold text-gray-900 dark:text-white' : 'text-gray-900 dark:text-white'">${{ creditedAmount.toFixed(2) }}</span>
                 </div>
                 <p v-if="balanceRechargeMultiplier !== 1" class="border-t border-gray-200 pt-2 text-xs text-gray-500 dark:border-dark-600 dark:text-gray-400">
-                  {{ t('payment.rechargeRatePreview', { currency: selectedCurrency, usd: formatBalanceRechargeMultiplier(balanceRechargeMultiplier) }) }}
+                  {{ t('payment.rechargeRatePreview', { currency: rechargeInputCurrency, usd: formatBalanceRechargeMultiplier(balanceRechargeMultiplier) }) }}
                 </p>
               </div>
             </div>
@@ -602,18 +603,30 @@ const globalMinAmount = computed(() => {
   const limits = Object.values(visibleMethods.value)
   if (limits.length === 0) return 0
   if (limits.some(limit => limit.single_min <= 0)) return 0
-  return Math.min(...limits.map(limit => limit.single_min))
+  return Math.min(...limits.map(limit => limit.single_min / (limit.usd_to_vnd || 1)))
 })
 const globalMaxAmount = computed(() => {
   const limits = Object.values(visibleMethods.value)
   if (limits.length === 0) return 0
   if (limits.some(limit => limit.single_max <= 0)) return 0
-  return Math.max(...limits.map(limit => limit.single_max))
+  return Math.max(...limits.map(limit => limit.single_max / (limit.usd_to_vnd || 1)))
 })
 
 // Selected method's limits (for validation and error messages)
 const selectedLimit = computed(() => visibleMethods.value[selectedMethod.value])
 const selectedCurrency = computed(() => normalizePaymentCurrency(selectedLimit.value?.currency))
+const selectedVietqrRate = computed(() => selectedLimit.value?.usd_to_vnd || 0)
+const rechargeInputCurrency = computed(() => selectedVietqrRate.value ? 'USD' : selectedCurrency.value)
+
+function bankAmount(value: number, rate: number): number {
+  return rate > 0 ? roundPaymentAmount(value * rate, 'VND') : value
+}
+
+function bankFee(amount: number, rate: number): number {
+  if (!Number.isSafeInteger(amount) || rate <= 0) return 0
+  const basisPoints = BigInt(Math.round(rate * 100))
+  return Number((BigInt(amount) * basisPoints + 9999n) / 10000n)
+}
 const localeCode = computed(() => {
   const raw = i18n.locale as unknown
   if (typeof raw === 'string') return raw
@@ -646,7 +659,8 @@ function ceilPaymentAmount(value: number, currency: string): number {
   return Math.ceil(value * factor) / factor
 }
 
-function subscriptionPaymentAmountForCurrency(value: number, currency: string): number {
+function subscriptionPaymentAmountForCurrency(value: number, currency: string, bankRate = 0): number {
+  if (bankRate > 0) return bankAmount(value, bankRate)
   const rate = subscriptionUsdToCnyRate.value
   if (rate <= 0 || currency !== DEFAULT_PAYMENT_CURRENCY) return roundPaymentAmount(value, currency)
   return roundPaymentAmount(value * rate, currency)
@@ -657,7 +671,7 @@ function formatSelectedPaymentAmount(value: number): string {
 }
 
 function formatSelectedSubscriptionPaymentAmount(value: number): string {
-  return formatSelectedPaymentAmount(subscriptionPaymentAmountForCurrency(value, selectedCurrency.value))
+  return formatSelectedPaymentAmount(subscriptionPaymentAmountForCurrency(value, selectedCurrency.value, selectedVietqrRate.value))
 }
 
 // 充值优惠：阈值按输入金额命中；赠金模式按到账基数（输入 × 倍率）加赠送，折扣模式按百分比减实付。
@@ -665,10 +679,10 @@ function formatSelectedSubscriptionPaymentAmount(value: number): string {
 const bonusQuote = computed(() => quoteRechargeBonus(rechargeBonusTiers.value, validAmount.value, {
   multiplier: balanceRechargeMultiplier.value,
   mode: rechargeBonusMode.value,
-  currencyDigits: currencyFractionDigits(selectedCurrency.value),
+  currencyDigits: currencyFractionDigits(rechargeInputCurrency.value),
 }))
 const payBaseAmount = computed(() => bonusQuote.value.payBase)
-const discountAmount = computed(() => roundPaymentAmount(validAmount.value - payBaseAmount.value, selectedCurrency.value))
+const discountAmount = computed(() => roundPaymentAmount(validAmount.value - payBaseAmount.value, rechargeInputCurrency.value))
 const creditedAmount = computed(() => bonusQuote.value.credited)
 const showBonusRow = computed(() => bonusQuote.value.mode !== 'discount' && bonusQuote.value.bonus > 0)
 const showCreditedBalance = computed(() => balanceRechargeMultiplier.value !== 1 || bonusQuote.value.percent > 0)
@@ -680,52 +694,71 @@ const methodOptions = computed<PaymentMethodOption[]>(() =>
       type,
       display_name: ml?.display_name,
       fee_rate: ml?.fee_rate ?? 0,
-      available: ml?.available !== false && amountFitsMethod(payBaseAmount.value, type),
+      available: ml?.available !== false && amountFitsMethod(rechargeAmountForMethod(type), type),
     }
   })
 )
 
 const feeRate = computed(() => checkout.value?.recharge_fee_rate ?? 0)
+const rechargeGatewayBase = computed(() => bankAmount(payBaseAmount.value, selectedVietqrRate.value))
 const feeAmount = computed(() =>
-  feeRate.value > 0 && payBaseAmount.value > 0
-    ? Math.ceil(((payBaseAmount.value * feeRate.value) / 100) * 100) / 100
-    : 0
+  selectedVietqrRate.value > 0
+    ? bankFee(rechargeGatewayBase.value, feeRate.value)
+    : feeRate.value > 0 && payBaseAmount.value > 0
+      ? Math.ceil(((payBaseAmount.value * feeRate.value) / 100) * 100) / 100
+      : 0
 )
 const totalAmount = computed(() =>
-  feeRate.value > 0 && payBaseAmount.value > 0
-    ? Math.round((payBaseAmount.value + feeAmount.value) * 100) / 100
-    : payBaseAmount.value
+  selectedVietqrRate.value > 0
+    ? rechargeGatewayBase.value + feeAmount.value
+    : feeRate.value > 0 && payBaseAmount.value > 0
+      ? Math.round((payBaseAmount.value + feeAmount.value) * 100) / 100
+      : payBaseAmount.value
 )
+function rechargeAmountForMethod(method: string): number {
+  const rate = visibleMethods.value[method]?.usd_to_vnd
+  if (!rate) return payBaseAmount.value
+  const quote = quoteRechargeBonus(rechargeBonusTiers.value, validAmount.value, {
+    multiplier: balanceRechargeMultiplier.value,
+    mode: rechargeBonusMode.value,
+    currencyDigits: 2,
+  })
+  const base = bankAmount(quote.payBase, rate)
+  return base + bankFee(base, feeRate.value)
+}
 const showActualPay = computed(() => feeRate.value > 0 || discountAmount.value > 0)
 
 const amountError = computed(() => {
   if (validAmount.value <= 0) return ''
   // No method can handle this amount
-  if (!enabledMethods.value.some((m) => amountFitsMethod(payBaseAmount.value, m))) {
+  if (!enabledMethods.value.some((m) => amountFitsMethod(rechargeAmountForMethod(m), m))) {
     return t('payment.amountNoMethod')
   }
   // Selected method can't handle this amount (but others can)
   const ml = selectedLimit.value
   if (ml) {
-    if (ml.single_min > 0 && payBaseAmount.value < ml.single_min) return t('payment.amountTooLow', { min: formatSelectedPaymentAmount(ml.single_min) })
-    if (ml.single_max > 0 && payBaseAmount.value > ml.single_max) return t('payment.amountTooHigh', { max: formatSelectedPaymentAmount(ml.single_max) })
+    const methodAmount = rechargeAmountForMethod(selectedMethod.value)
+    if (ml.single_min > 0 && methodAmount < ml.single_min) return t('payment.amountTooLow', { min: formatSelectedPaymentAmount(ml.single_min) })
+    if (ml.single_max > 0 && methodAmount > ml.single_max) return t('payment.amountTooHigh', { max: formatSelectedPaymentAmount(ml.single_max) })
   }
   return ''
 })
 
 const canSubmit = computed(() =>
   validAmount.value > 0
-    && amountFitsMethod(payBaseAmount.value, selectedMethod.value)
+    && (!selectedVietqrRate.value || totalAmount.value > 0)
+    && amountFitsMethod(rechargeAmountForMethod(selectedMethod.value), selectedMethod.value)
     && selectedLimit.value?.available !== false
 )
 
 const subPaymentAmount = computed(() => {
   const price = selectedPlan.value?.price ?? 0
-  return subscriptionPaymentAmountForCurrency(price, selectedCurrency.value)
+  return subscriptionPaymentAmountForCurrency(price, selectedCurrency.value, selectedVietqrRate.value)
 })
 
 const subFeeAmount = computed(() => {
   if (feeRate.value <= 0 || subPaymentAmount.value <= 0) return 0
+  if (selectedVietqrRate.value > 0) return bankFee(subPaymentAmount.value, feeRate.value)
   return ceilPaymentAmount((subPaymentAmount.value * feeRate.value) / 100, selectedCurrency.value)
 })
 
@@ -734,10 +767,12 @@ const subTotalAmount = computed(() => {
   return roundPaymentAmount(subPaymentAmount.value + subFeeAmount.value, selectedCurrency.value)
 })
 
-function subscriptionTotalAmountForCurrency(value: number, currency: string): number {
-  const paymentAmount = subscriptionPaymentAmountForCurrency(value, currency)
+function subscriptionTotalAmountForCurrency(value: number, currency: string, bankRate = 0): number {
+  const paymentAmount = subscriptionPaymentAmountForCurrency(value, currency, bankRate)
   if (feeRate.value <= 0 || paymentAmount <= 0) return paymentAmount
-  const fee = ceilPaymentAmount((paymentAmount * feeRate.value) / 100, currency)
+  const fee = bankRate > 0
+    ? bankFee(paymentAmount, feeRate.value)
+    : ceilPaymentAmount((paymentAmount * feeRate.value) / 100, currency)
   return roundPaymentAmount(paymentAmount + fee, currency)
 }
 
@@ -751,7 +786,7 @@ const subMethodOptions = computed<PaymentMethodOption[]>(() => {
       type,
       display_name: ml?.display_name,
       fee_rate: ml?.fee_rate ?? 0,
-      available: ml?.available !== false && amountFitsMethod(subscriptionTotalAmountForCurrency(price, currency), type),
+      available: ml?.available !== false && amountFitsMethod(subscriptionTotalAmountForCurrency(price, currency, ml?.usd_to_vnd), type),
     }
   })
 })

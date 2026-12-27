@@ -55,8 +55,9 @@ func (s *PaymentService) CreateOrder(ctx context.Context, req CreateOrderRequest
 	}
 	feeRate := cfg.RechargeFeeRate
 	methodCurrency := payment.DefaultPaymentCurrency
+	var usdToVND float64
 	if s.configService != nil {
-		methodCurrency, err = s.configService.ValidateMethodCurrencyConsistency(ctx, req.PaymentType)
+		methodCurrency, usdToVND, err = s.configService.methodPaymentQuote(ctx, req.PaymentType)
 		if err != nil {
 			return nil, err
 		}
@@ -69,14 +70,31 @@ func (s *PaymentService) CreateOrder(ctx context.Context, req CreateOrderRequest
 		limitAmount = plan.Price
 	} else if req.OrderType == payment.OrderTypeBalance {
 		// 阈值按支付金额命中。赠金模式：到账 = 基数 + 赠送；折扣模式：到账 = 基数，实付基数按折扣减少。
-		quote := quoteRechargeBonus(cfg, req.Amount, methodCurrency)
+		quoteCurrency := methodCurrency
+		if usdToVND > 0 {
+			quoteCurrency = "USD"
+		}
+		quote := quoteRechargeBonus(cfg, req.Amount, quoteCurrency)
 		limitAmount = quote.PayBase
 		bonusAmount = quote.Bonus
 		orderAmount = quote.Credited
 	}
-	payAmountStr, payAmount, err := calculateCreateOrderPayAmountForOrderType(limitAmount, feeRate, methodCurrency, req.OrderType, cfg.SubscriptionUSDToCNYRate)
+	gatewayAmount := limitAmount
+	if usdToVND > 0 {
+		if err := validateCreateOrderAmountCurrency(limitAmount, "USD"); err != nil {
+			return nil, err
+		}
+		gatewayAmount = decimal.NewFromFloat(limitAmount).Mul(decimal.NewFromFloat(usdToVND)).Round(0).InexactFloat64()
+		if gatewayAmount <= 0 || gatewayAmount > payment.MaxVietQRAmount {
+			return nil, infraerrors.BadRequest("INVALID_AMOUNT", "VietQR amount is out of range")
+		}
+	}
+	payAmountStr, payAmount, err := calculateCreateOrderPayAmountForOrderType(gatewayAmount, feeRate, methodCurrency, req.OrderType, cfg.SubscriptionUSDToCNYRate)
 	if err != nil {
 		return nil, err
+	}
+	if usdToVND > 0 && payAmount > payment.MaxVietQRAmount {
+		return nil, infraerrors.BadRequest("INVALID_AMOUNT", "VietQR amount is out of range")
 	}
 	sel, err := s.selectCreateOrderInstance(ctx, req, cfg, payAmount)
 	if err != nil {
@@ -88,6 +106,9 @@ func (s *PaymentService) CreateOrder(ctx context.Context, req CreateOrderRequest
 	selectedCurrency := payment.DefaultPaymentCurrency
 	if sel != nil {
 		selectedCurrency = paymentProviderConfigCurrency(sel.ProviderKey, sel.Config)
+	}
+	if req.PaymentType == payment.TypeVietQR && (sel.ProviderKey != payment.TypeVietQR || provider.VietQRExchangeRate(sel.Config) != usdToVND) {
+		return nil, infraerrors.ServiceUnavailable("PAYMENT_GATEWAY_ERROR", "VietQR settings changed. Please retry checkout.")
 	}
 	if selectedCurrency != methodCurrency {
 		payAmountStr, payAmount, err = calculateCreateOrderPayAmountForOrderType(limitAmount, feeRate, selectedCurrency, req.OrderType, cfg.SubscriptionUSDToCNYRate)
@@ -176,11 +197,14 @@ func (s *PaymentService) createOrderInTx(ctx context.Context, req CreateOrderReq
 		tm = defaultOrderTimeoutMin
 	}
 	exp := time.Now().Add(time.Duration(tm) * time.Minute)
-	outTradeNo, err := s.allocateOutTradeNo(ctx, tx)
+	outTradeNo, err := s.allocateOutTradeNo(ctx, tx, req.PaymentType)
 	if err != nil {
 		return nil, err
 	}
 	providerSnapshot := buildPaymentOrderProviderSnapshot(sel, req)
+	if req.PaymentType == payment.TypeVietQR {
+		providerSnapshot["limit_amount"] = strconv.FormatFloat(limitAmount, 'f', -1, 64)
+	}
 	selectedInstanceID := ""
 	selectedProviderKey := ""
 	if sel != nil {
@@ -235,10 +259,25 @@ func (s *PaymentService) createOrderInTx(ctx context.Context, req CreateOrderReq
 	return order, nil
 }
 
-func (s *PaymentService) allocateOutTradeNo(ctx context.Context, tx *dbent.Tx) (string, error) {
+func (s *PaymentService) allocateOutTradeNo(ctx context.Context, tx *dbent.Tx, paymentType string) (string, error) {
+	prefix := ""
+	if paymentType == payment.TypeVietQR {
+		webhook, err := provider.BankWebhookFromEnv()
+		if err != nil {
+			return "", err
+		}
+		prefix = webhook.Prefix
+	}
 	const maxAttempts = 5
 	for attempt := 0; attempt < maxAttempts; attempt++ {
 		candidate := generateOutTradeNo()
+		if prefix != "" {
+			var err error
+			candidate, err = provider.GenerateVietQRReference(prefix)
+			if err != nil {
+				return "", err
+			}
+		}
 		exists, err := tx.PaymentOrder.Query().Where(paymentorder.OutTradeNo(candidate)).Exist(ctx)
 		if err != nil {
 			return "", fmt.Errorf("check out_trade_no uniqueness: %w", err)
@@ -307,7 +346,7 @@ func buildPaymentOrderProviderSnapshot(sel *payment.InstanceSelection, req Creat
 			snapshot["merchant_id"] = merchantID
 		}
 	}
-	if providerKey == payment.TypeStripe {
+	if providerKey == payment.TypeStripe || providerKey == payment.TypeVietQR {
 		snapshot["currency"] = paymentProviderConfigCurrency(providerKey, sel.Config)
 	}
 	if providerKey == payment.TypeAirwallex {
@@ -345,7 +384,15 @@ func (s *PaymentService) checkDailyLimit(ctx context.Context, tx *dbent.Tx, user
 	var used float64
 	for _, o := range orders {
 		if o.OrderType == payment.OrderTypeBalance {
-			used += o.PayAmount
+			if o.PaymentType == payment.TypeVietQR {
+				base, err := strconv.ParseFloat(psSnapshotStringValue(o.ProviderSnapshot["limit_amount"]), 64)
+				if err != nil {
+					return fmt.Errorf("read VietQR order %d limit amount: %w", o.ID, err)
+				}
+				used += base
+			} else {
+				used += o.PayAmount
+			}
 			continue
 		}
 		used += o.Amount
@@ -362,7 +409,11 @@ func (s *PaymentService) selectCreateOrderInstance(ctx context.Context, req Crea
 	if err != nil {
 		return nil, err
 	}
-	sel, err := s.loadBalancer.SelectInstance(selectCtx, "", req.PaymentType, payment.Strategy(cfg.LoadBalanceStrategy), payAmount)
+	providerKey := ""
+	if req.PaymentType == payment.TypeVietQR {
+		providerKey = payment.TypeVietQR
+	}
+	sel, err := s.loadBalancer.SelectInstance(selectCtx, providerKey, req.PaymentType, payment.Strategy(cfg.LoadBalanceStrategy), payAmount)
 	if err != nil {
 		return nil, infraerrors.ServiceUnavailable("PAYMENT_GATEWAY_ERROR", "method_not_configured").
 			WithMetadata(map[string]string{"payment_type": req.PaymentType})

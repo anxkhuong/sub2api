@@ -134,6 +134,7 @@ type MethodLimits struct {
 	PaymentType string  `json:"payment_type"`
 	DisplayName string  `json:"display_name,omitempty"`
 	Currency    string  `json:"currency"`
+	USDToVND    float64 `json:"usd_to_vnd,omitempty"`
 	FeeRate     float64 `json:"fee_rate"`
 	DailyLimit  float64 `json:"daily_limit"`
 	SingleMin   float64 `json:"single_min"`

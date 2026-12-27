@@ -19,7 +19,7 @@ export type OrderStatus =
   | 'REFUNDED'
   | 'REFUND_FAILED'
 
-export type PaymentType = 'alipay' | 'wxpay' | 'alipay_direct' | 'wxpay_direct' | 'stripe' | 'easypay' | 'airwallex'
+export type PaymentType = 'alipay' | 'wxpay' | 'alipay_direct' | 'wxpay_direct' | 'stripe' | 'easypay' | 'airwallex' | 'vietqr'
 
 export type OrderType = 'balance' | 'subscription'
 
@@ -48,6 +48,7 @@ export interface PaymentConfig {
 }
 
 export interface MethodLimit {
+  usd_to_vnd?: number
   currency?: string
   display_name?: string
   daily_limit: number

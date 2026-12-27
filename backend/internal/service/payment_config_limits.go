@@ -9,6 +9,7 @@ import (
 	dbent "github.com/Wei-Shaw/sub2api/ent"
 	"github.com/Wei-Shaw/sub2api/ent/paymentproviderinstance"
 	"github.com/Wei-Shaw/sub2api/internal/payment"
+	"github.com/Wei-Shaw/sub2api/internal/payment/provider"
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
 )
 
@@ -27,13 +28,13 @@ func (s *PaymentConfigService) GetAvailableMethodLimits(ctx context.Context) (*M
 		Methods: make(map[string]MethodLimits, len(typeInstances)),
 	}
 	for pt, insts := range typeInstances {
-		currency, ok := s.pcAggregateMethodCurrency(insts)
+		currency, rate, ok := s.pcMethodQuote(pt, insts)
 		if !ok {
 			continue
 		}
 		ml := pcAggregateMethodLimits(pt, insts)
 		ml.DisplayName = s.pcAggregateMethodDisplayName(pt, insts)
-		ml.Currency = currency
+		ml.Currency, ml.USDToVND = currency, rate
 		resp.Methods[ml.PaymentType] = ml
 	}
 	resp.GlobalMin, resp.GlobalMax = pcComputeGlobalRange(resp.Methods)
@@ -90,45 +91,79 @@ func (s *PaymentConfigService) GetMethodLimits(ctx context.Context, types []stri
 				matching = append(matching, inst)
 			}
 		}
-		currency, ok := s.pcAggregateMethodCurrency(matching)
+		currency, rate, ok := s.pcMethodQuote(pt, matching)
 		if !ok {
 			continue
 		}
 		ml := pcAggregateMethodLimits(pt, matching)
 		ml.DisplayName = s.pcAggregateMethodDisplayName(pt, matching)
-		ml.Currency = currency
+		ml.Currency, ml.USDToVND = currency, rate
 		result = append(result, ml)
 	}
 	return result, nil
 }
 
 func (s *PaymentConfigService) ValidateMethodCurrencyConsistency(ctx context.Context, paymentType string) (string, error) {
+	currency, _, err := s.methodPaymentQuote(ctx, paymentType)
+	return currency, err
+}
+
+func (s *PaymentConfigService) methodPaymentQuote(ctx context.Context, paymentType string) (string, float64, error) {
 	method := NormalizeVisibleMethod(paymentType)
 	if method == "" || s == nil || s.entClient == nil {
-		return payment.DefaultPaymentCurrency, nil
+		return payment.DefaultPaymentCurrency, 0, nil
 	}
 
 	instances, err := s.entClient.PaymentProviderInstance.Query().
 		Where(paymentproviderinstance.EnabledEQ(true)).All(ctx)
 	if err != nil {
-		return "", fmt.Errorf("query provider instances: %w", err)
+		return "", 0, fmt.Errorf("query provider instances: %w", err)
 	}
 
 	typeInstances := pcGroupByPaymentType(instances)
 	typeInstances = s.pcApplyEnabledVisibleMethodInstances(ctx, typeInstances, instances)
 	matching := typeInstances[method]
 	if len(matching) == 0 {
-		return payment.DefaultPaymentCurrency, nil
+		if method == payment.TypeVietQR {
+			return "", 0, infraerrors.ServiceUnavailable("PAYMENT_GATEWAY_ERROR", "method_not_configured")
+		}
+		return payment.DefaultPaymentCurrency, 0, nil
 	}
 
-	currency, ok := s.pcAggregateMethodCurrency(matching)
+	currency, rate, ok := s.pcMethodQuote(method, matching)
 	if !ok {
-		return "", infraerrors.ServiceUnavailable(
+		return "", 0, infraerrors.ServiceUnavailable(
 			"PAYMENT_METHOD_CURRENCY_CONFLICT",
-			"payment method has enabled provider instances with mixed currencies",
+			"payment method has enabled provider instances with inconsistent currency or exchange-rate settings",
 		).WithMetadata(map[string]string{"payment_type": method})
 	}
-	return currency, nil
+	return currency, rate, nil
+}
+
+func (s *PaymentConfigService) pcMethodQuote(method string, instances []*dbent.PaymentProviderInstance) (string, float64, bool) {
+	if method != payment.TypeVietQR {
+		currency, ok := s.pcAggregateMethodCurrency(instances)
+		return currency, 0, ok
+	}
+	if _, err := provider.BankWebhookFromEnv(); err != nil {
+		return "", 0, false
+	}
+	var rate float64
+	for _, inst := range instances {
+		if inst.ProviderKey != payment.TypeVietQR {
+			continue
+		}
+		cfg, err := s.decryptConfig(inst.Config)
+		if err != nil {
+			return "", 0, false
+		}
+		next := provider.VietQRExchangeRate(cfg)
+		if next <= 0 || (rate > 0 && rate != next) {
+			return "", 0, false
+		}
+		rate = next
+	}
+	return "VND", rate, rate > 0
 }
 
 func (s *PaymentConfigService) pcAggregateMethodCurrency(instances []*dbent.PaymentProviderInstance) (string, bool) {
@@ -236,6 +271,9 @@ func pcGroupByPaymentType(instances []*dbent.PaymentProviderInstance) map[string
 			continue
 		}
 		for _, t := range splitTypes(inst.SupportedTypes) {
+			if (t == payment.TypeVietQR) != (inst.ProviderKey == payment.TypeVietQR) {
+				continue
+			}
 			add(t, inst)
 		}
 	}
@@ -321,6 +359,10 @@ func pcAggregateMethodLimits(pt string, instances []*dbent.PaymentProviderInstan
 func pcComputeGlobalRange(methods map[string]MethodLimits) (globalMin, globalMax float64) {
 	minLimited, maxLimited := true, true
 	for _, ml := range methods {
+		if ml.USDToVND > 0 {
+			ml.SingleMin /= ml.USDToVND
+			ml.SingleMax /= ml.USDToVND
+		}
 		globalMin, minLimited = unionFloat(globalMin, minLimited, ml.SingleMin, true)
 		globalMax, maxLimited = unionFloat(globalMax, maxLimited, ml.SingleMax, false)
 	}

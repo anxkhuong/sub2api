@@ -375,6 +375,41 @@ describe('PaymentView subscription plan grid', () => {
 })
 
 describe('PaymentView recharge rate preview', () => {
+  it('quotes VietQR in VND and submits the original USD amount', async () => {
+    routeState.path = '/purchase'
+    routeState.query = {}
+    window.localStorage.clear()
+    getCheckoutInfo.mockReset().mockResolvedValue(checkoutInfoFixture({
+      recharge_fee_rate: 0.14,
+      methods: {
+        vietqr: {
+          ...checkoutInfoFixture().data.methods.wxpay,
+          currency: 'VND',
+          usd_to_vnd: 25000,
+          single_min: 49000,
+          single_max: 51000,
+        },
+      },
+    }))
+    createOrder.mockReset().mockResolvedValue({
+      order_id: 123, amount: 2, pay_amount: 50070, currency: 'VND', payment_type: 'vietqr',
+      qr_code: 'test-vietqr-payload', expires_at: '2099-01-01T00:10:00Z', out_trade_no: 'SB4KM7QX',
+    })
+    const wrapper = shallowMount(PaymentView, {
+      global: { stubs: { AppLayout: { template: '<div><slot /></div>' }, Teleport: true, Transition: false } },
+    })
+    await flushPromises()
+    const amount = wrapper.getComponent(AmountInput)
+    expect(amount.props('currency')).toBe('USD')
+    amount.vm.$emit('update:modelValue', 2)
+    await flushPromises()
+    const submit = wrapper.get('button.btn.w-full')
+    expect(submit.text()).toContain(formatPaymentAmount(50070, 'VND'))
+    await submit.trigger('click')
+    await flushPromises()
+    expect(createOrder).toHaveBeenCalledWith(expect.objectContaining({ amount: 2, payment_type: 'vietqr' }))
+  })
+
   it('uses the selected payment method currency in both locale templates', async () => {
     translate.mockClear()
     routeState.path = '/purchase'

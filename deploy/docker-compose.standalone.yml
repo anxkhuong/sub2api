@@ -28,6 +28,10 @@ services:
     extra_hosts:
       - "host.docker.internal:host-gateway"
     environment:
+      # Timo Worker / VietQR
+      - BANK_WEBHOOK_SITE_ID=${BANK_WEBHOOK_SITE_ID:-}
+      - BANK_WEBHOOK_ORDER_PREFIX=${BANK_WEBHOOK_ORDER_PREFIX:-}
+      - BANK_WEBHOOK_PUBLIC_KEY=${BANK_WEBHOOK_PUBLIC_KEY:-}
       # =======================================================================
       # Auto Setup
       # =======================================================================

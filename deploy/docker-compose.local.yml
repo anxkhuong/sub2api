@@ -42,6 +42,10 @@ services:
       # Copy config.example.yaml to config.yaml, modify it, then uncomment:
       # - ./config.yaml:/app/data/config.yaml
     environment:
+      # Timo Worker / VietQR
+      - BANK_WEBHOOK_SITE_ID=${BANK_WEBHOOK_SITE_ID:-}
+      - BANK_WEBHOOK_ORDER_PREFIX=${BANK_WEBHOOK_ORDER_PREFIX:-}
+      - BANK_WEBHOOK_PUBLIC_KEY=${BANK_WEBHOOK_PUBLIC_KEY:-}
       # =======================================================================
       # Auto Setup (REQUIRED for Docker deployment)
       # =======================================================================

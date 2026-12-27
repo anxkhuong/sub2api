@@ -127,6 +127,7 @@ var providerPendingOrderProtectedConfigFields = map[string]map[string]struct{}{
 	payment.TypeAlipay:    {"privatekey": {}, "publickey": {}, "alipaypublickey": {}, "appid": {}},
 	payment.TypeWxpay:     {"privatekey": {}, "apiv3key": {}, "publickey": {}, "appid": {}, "mpappid": {}, "mchid": {}, "publickeyid": {}, "certserial": {}},
 	payment.TypeStripe:    {"secretkey": {}, "webhooksecret": {}, "currency": {}},
+	payment.TypeVietQR:    {"bankbin": {}, "accountnumber": {}},
 	payment.TypeAirwallex: {"clientid": {}, "apikey": {}, "webhooksecret": {}, "apibase": {}, "accountid": {}, "currency": {}},
 }
 
@@ -178,13 +179,18 @@ func (s *PaymentConfigService) countPendingOrdersByPlan(ctx context.Context, pla
 }
 
 var validProviderKeys = map[string]bool{
-	payment.TypeEasyPay: true, payment.TypeAlipay: true, payment.TypeWxpay: true, payment.TypeStripe: true, payment.TypeAirwallex: true,
+	payment.TypeEasyPay: true, payment.TypeAlipay: true, payment.TypeWxpay: true, payment.TypeStripe: true, payment.TypeAirwallex: true, payment.TypeVietQR: true,
 }
 
 func (s *PaymentConfigService) CreateProviderInstance(ctx context.Context, req CreateProviderInstanceRequest) (*dbent.PaymentProviderInstance, error) {
 	typesStr := joinTypes(req.SupportedTypes)
 	if err := validateProviderRequest(req.ProviderKey, req.Name, typesStr); err != nil {
 		return nil, err
+	}
+	if req.ProviderKey == payment.TypeVietQR {
+		typesStr = payment.TypeVietQR
+		req.RefundEnabled = false
+		req.PaymentMode = "qrcode"
 	}
 	if req.ProviderKey == payment.TypeEasyPay {
 		if err := validateEasyPayCustomMethods(req.Config, typesStr); err != nil {
@@ -345,6 +351,15 @@ func (s *PaymentConfigService) UpdateProviderInstance(ctx context.Context, id in
 		if count > 0 {
 			return nil, infraerrors.Conflict("PENDING_ORDERS", "instance has pending orders").
 				WithMetadata(map[string]string{"count": strconv.Itoa(count)})
+		}
+	}
+	if current.ProviderKey == payment.TypeVietQR {
+		refundEnabled := false
+		mode := "qrcode"
+		req.RefundEnabled, req.AllowUserRefund = &refundEnabled, &refundEnabled
+		req.PaymentMode = &mode
+		if req.SupportedTypes != nil {
+			req.SupportedTypes = []string{payment.TypeVietQR}
 		}
 	}
 	configToValidate := mergedConfig

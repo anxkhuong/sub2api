@@ -17,6 +17,8 @@ func CreateProvider(providerKey string, instanceID string, config map[string]str
 		return NewWxpay(instanceID, config)
 	case payment.TypeStripe:
 		return NewStripe(instanceID, config)
+	case payment.TypeVietQR:
+		return NewVietQR(config)
 	case payment.TypeAirwallex:
 		return NewAirwallex(instanceID, config)
 	default:

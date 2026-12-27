@@ -61,7 +61,30 @@ export interface RefundResult {
   subscription_days_deducted?: number
 }
 
+export interface BankTransferReview {
+  id: string
+  direction: 'in' | 'out'
+  amount: number
+  code: string
+  balance_ok: boolean
+  occurred_at: string
+  reason: string
+}
+
 export const adminPaymentAPI = {
+  getBankTransfers(page: number, pageSize: number) {
+    return apiClient.get<BasePaginationResponse<BankTransferReview>>('/admin/payment/bank-transfers', {
+      params: { page, page_size: pageSize },
+    })
+  },
+
+  reviewBankTransfer(id: string, orderCode: string, dismiss: boolean) {
+    return apiClient.post('/admin/payment/bank-transfers/' + encodeURIComponent(id) + '/review', {
+      order_code: orderCode,
+      dismiss,
+    })
+  },
+
   // ==================== Config ====================
 
   /** Get payment configuration (admin view) */
