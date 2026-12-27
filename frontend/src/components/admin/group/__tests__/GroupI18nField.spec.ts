@@ -57,7 +57,7 @@ const choose = async (wrapper: Wrapper, locale: string) => {
 
 describe('GroupI18nField', () => {
   it('renders the label and the switcher on one row above a single input', () => {
-    const { wrapper } = mountField({ text: '标准', i18n: { en: { name: 'Standard' } } })
+    const { wrapper } = mountField({ text: "Chuẩn", i18n: { en: { name: 'Standard' } } })
 
     const labelRow = wrapper.get('label').element.parentElement!
     expect(wrapper.get('label').text()).toBe('Name')
@@ -67,22 +67,22 @@ describe('GroupI18nField', () => {
   })
 
   it('starts on the default content', async () => {
-    const { wrapper, state } = mountField({ text: '标准', i18n: { en: { name: 'Standard' } } })
+    const { wrapper, state } = mountField({ text: "Chuẩn", i18n: { en: { name: 'Standard' } } })
     const input = wrapper.get('input')
 
-    expect(input.element.value).toBe('标准')
+    expect(input.element.value).toBe("Chuẩn")
     expect(trigger(wrapper).text()).toBe('admin.groups.i18nField.default')
 
-    await input.setValue('标准版')
+    await input.setValue("Chuẩn")
 
-    expect(state.text).toBe('标准版')
+    expect(state.text).toBe("Chuẩn")
     expect(state.i18n).toEqual({ en: { name: 'Standard' } })
   })
 
   it('lists the default content and an add or edit entry per interface language', async () => {
     const { wrapper } = mountField({
-      text: '标准',
-      i18n: { en: { name: 'Standard' }, zh: { description: '仅描述' } }
+      text: "Chuẩn",
+      i18n: { en: { name: 'Standard' }, vi: { description: '仅描述' } }
     })
 
     await trigger(wrapper).trigger('click')
@@ -90,12 +90,12 @@ describe('GroupI18nField', () => {
     expect(menuItems(wrapper).map((item) => [item.attributes('data-locale'), item.text()])).toEqual([
       ['default', 'admin.groups.i18nField.default'],
       ['en', 'admin.groups.i18nField.edit:English'],
-      ['zh', 'admin.groups.i18nField.add:中文']
+      ['vi', 'admin.groups.i18nField.add:Tiếng Việt']
     ])
   })
 
   it('switches the same input to the chosen language version', async () => {
-    const { wrapper, state } = mountField({ text: '标准', i18n: { en: { name: 'Standard' } } })
+    const { wrapper, state } = mountField({ text: "Chuẩn", i18n: { en: { name: 'Standard' } } })
 
     await choose(wrapper, 'en')
 
@@ -108,13 +108,13 @@ describe('GroupI18nField', () => {
 
     await input.setValue('Standard v2')
 
-    expect(state.text).toBe('标准')
+    expect(state.text).toBe("Chuẩn")
     expect(state.i18n).toEqual({ en: { name: 'Standard v2' } })
   })
 
   it('starts a new language version empty and keeps the other field of that language', async () => {
     const { wrapper, state } = mountField({
-      text: '标准',
+      text: "Chuẩn",
       i18n: { en: { description: 'Pro + Max pool' } }
     })
 
@@ -129,28 +129,28 @@ describe('GroupI18nField', () => {
   })
 
   it('returns to the default content from a language version', async () => {
-    const { wrapper } = mountField({ text: '标准', i18n: { en: { name: 'Standard' } } })
+    const { wrapper } = mountField({ text: "Chuẩn", i18n: { en: { name: 'Standard' } } })
 
     await choose(wrapper, 'en')
-    await choose(wrapper, 'zh')
+    await choose(wrapper, 'vi')
     expect(wrapper.get('input').element.value).toBe('')
 
     await choose(wrapper, 'default')
 
-    expect(wrapper.get('input').element.value).toBe('标准')
+    expect(wrapper.get('input').element.value).toBe("Chuẩn")
     expect(trigger(wrapper).text()).toBe('admin.groups.i18nField.default')
   })
 
   it('marks the version being edited in the menu', async () => {
-    const { wrapper } = mountField({ text: '标准', i18n: {} })
+    const { wrapper } = mountField({ text: "Chuẩn", i18n: {} })
 
-    await choose(wrapper, 'zh')
+    await choose(wrapper, 'vi')
     await trigger(wrapper).trigger('click')
 
     const checked = menuItems(wrapper)
       .filter((item) => item.find('svg').exists())
       .map((item) => item.attributes('data-locale'))
-    expect(checked).toEqual(['zh'])
+    expect(checked).toEqual(['vi'])
   })
 
   it('requires only the default content and keeps the form placeholder for it', async () => {
@@ -185,7 +185,7 @@ describe('GroupI18nField', () => {
   })
 
   it('closes the menu when clicking elsewhere', async () => {
-    const { wrapper } = mountField({ text: '标准', i18n: {} })
+    const { wrapper } = mountField({ text: "Chuẩn", i18n: {} })
     await trigger(wrapper).trigger('click')
     expect(menuItems(wrapper)).toHaveLength(3)
 

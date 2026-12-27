@@ -1,16 +1,16 @@
 import { describe, expect, it } from 'vitest'
 
 import en from '../locales/en'
-import zh from '../locales/zh'
+import vietnamese from '../locales/vi'
 
 describe('usage ipGeo locale keys', () => {
-  it('contains zh labels for IP geolocation UI', () => {
-    expect(zh.usage.ipGeo.fetch).toBe('获取地区')
-    expect(zh.usage.ipGeo.fetching).toBe('获取中...')
-    expect(zh.usage.ipGeo.failed).toBe('获取失败')
-    expect(zh.usage.ipGeo.private).toBe('内网地址')
-    expect(zh.usage.ipGeo.batchFetch).toBe('批量获取地区')
-    expect(zh.usage.ipGeo.pending).toBe('{count} 个 IP 待获取地区')
+  it('contains vietnamese labels for IP geolocation UI', () => {
+    expect(vietnamese.usage.ipGeo.fetch).toBe('Tra cứu khu vực')
+    expect(vietnamese.usage.ipGeo.fetching).toBe('Đang tra cứu…')
+    expect(vietnamese.usage.ipGeo.failed).toBe('Tra cứu thất bại')
+    expect(vietnamese.usage.ipGeo.private).toBe('Địa chỉ mạng riêng')
+    expect(vietnamese.usage.ipGeo.batchFetch).toBe('Tra cứu khu vực hàng loạt')
+    expect(vietnamese.usage.ipGeo.pending).toBe('{count} IP đang chờ tra cứu')
   })
 
   it('contains en labels for IP geolocation UI', () => {

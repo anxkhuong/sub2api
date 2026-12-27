@@ -55,7 +55,7 @@ func adminAuth(
 				return
 			}
 			if strings.Contains(c.FullPath(), "/settings/admin-api-key") {
-				AbortWithError(c, 403, "FORBIDDEN", "仅 JWT 管理员可管理密钥")
+				AbortWithError(c, 403, "FORBIDDEN", "An administrator session is required to manage keys")
 				recordAdminKeyRequest(c, auditService, nil)
 				return
 			}
@@ -264,7 +264,7 @@ func authenticateScopedAdminRequest(c *gin.Context, key string, settings *servic
 	c.Set(auditCtxKeySkip, true)
 	if strings.Contains(c.FullPath(), "/settings/admin-api-key") || !adminaccess.RouteAllowed(item.Policy, c.Request.Method, c.FullPath()) {
 		c.Set("admin_key_denial_reason", "permission_denied")
-		AbortWithError(c, 403, "FORBIDDEN", "管理密钥未获此操作权限")
+		AbortWithError(c, 403, "FORBIDDEN", "This administrator key does not have permission for this operation")
 		return
 	}
 	c.Next()

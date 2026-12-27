@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import en from '../locales/en'
-import zh from '../locales/zh'
+import vietnamese from '../locales/vi'
 
 type LocaleValue = Record<string, unknown>
 
@@ -62,16 +62,16 @@ function missingKeys(usedKeys: string[], availableKeys: Set<string>): string[] {
 
 describe('locale key completeness', () => {
   const enKeys = new Set(flattenLeafKeys(en))
-  const zhKeys = new Set(flattenLeafKeys(zh))
+  const vietnameseKeys = new Set(flattenLeafKeys(vietnamese))
   const usedKeys = [...new Set(sourceKeys())].sort()
 
-  it('keeps English and Chinese locale schemas identical', () => {
-    expect([...enKeys].filter((key) => !zhKeys.has(key)).sort()).toEqual([])
-    expect([...zhKeys].filter((key) => !enKeys.has(key)).sort()).toEqual([])
+  it('keeps English and Vietnamese locale schemas identical', () => {
+    expect([...enKeys].filter((key) => !vietnameseKeys.has(key)).sort()).toEqual([])
+    expect([...vietnameseKeys].filter((key) => !enKeys.has(key)).sort()).toEqual([])
   })
 
   it('contains a non-empty message for every locale leaf', () => {
-    for (const [locale, messages] of Object.entries({ en, zh })) {
+    for (const [locale, messages] of Object.entries({ en, vietnamese })) {
       const emptyKeys = flattenLeafKeys(messages).filter((key) => {
         let current: unknown = messages
         for (const segment of key.split('.')) {
@@ -85,6 +85,24 @@ describe('locale key completeness', () => {
 
   it('contains every statically referenced production key', () => {
     expect(missingKeys(usedKeys, enKeys), 'English locale is missing referenced keys').toEqual([])
-    expect(missingKeys(usedKeys, zhKeys), 'Chinese locale is missing referenced keys').toEqual([])
+    expect(missingKeys(usedKeys, vietnameseKeys), 'Vietnamese locale is missing referenced keys').toEqual([])
+  })
+
+  it('keeps UI messages free of Chinese copy and preserves named variables', () => {
+    function resolve(messages: unknown, key: string): string {
+      return key.split('.').reduce((value, segment) => (value as LocaleValue)[segment], messages) as string
+    }
+
+    const placeholders = (message: string) => [...message.matchAll(/\{([a-zA-Z][a-zA-Z0-9_]*)\}/g)]
+      .map((match) => match[1])
+      .sort()
+
+    const unexpected = [...enKeys].filter((key) => {
+      const english = resolve(en, key)
+      const localized = resolve(vietnamese, key)
+      return /\p{Script=Han}/u.test(english + localized) ||
+        placeholders(english).join(',') !== placeholders(localized).join(',')
+    })
+    expect(unexpected).toEqual([])
   })
 })

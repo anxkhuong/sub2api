@@ -6,7 +6,7 @@ import { formatPaymentAmount } from '@/components/payment/currency'
 import AmountInput from '@/components/payment/AmountInput.vue'
 import SubscriptionPlanCard from '@/components/payment/SubscriptionPlanCard.vue'
 import en from '@/i18n/locales/en'
-import zh from '@/i18n/locales/zh'
+import vietnamese from '@/i18n/locales/vi'
 import type { CheckoutInfoResponse, MethodLimit, SubscriptionPlan } from '@/types/payment'
 
 const routeState = vi.hoisted(() => ({
@@ -407,7 +407,7 @@ describe('PaymentView recharge rate preview', () => {
       usd: '0.50',
     })
     expect(en.payment.rechargeRatePreview).toBe('Current rate: 1 {currency} = {usd} USD')
-    expect(zh.payment.rechargeRatePreview).toBe('当前倍率：1 {currency} = {usd} USD')
+    expect(vietnamese.payment.rechargeRatePreview).toBe("Tốc độ hiện thời: 1 {currency} = {usd} USD")
   })
 })
 

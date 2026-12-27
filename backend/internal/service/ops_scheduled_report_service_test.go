@@ -61,8 +61,8 @@ func TestOpsSummaryReportEmailVariables(t *testing.T) {
 	require.Empty(t, variables["report_html"])
 	require.Equal(t, "none", variables["report_detail_display"])
 
-	zhVariables := opsSummaryReportEmailVariables(report, now, overview, "zh-CN")
-	require.Equal(t, "日报", zhVariables["report_name"])
+	viVariables := opsSummaryReportEmailVariables(report, now, overview, "vi-VN")
+	require.Equal(t, "Báo cáo hằng ngày", viVariables["report_name"])
 	emptyVariables := opsSummaryReportEmailVariables(report, now, nil, "en")
 	require.Equal(t, "block", emptyVariables["report_summary_display"])
 	require.Equal(t, "none", emptyVariables["report_detail_display"])

@@ -28,7 +28,7 @@ vi.mock('vue-i18n', async () => {
     ...actual,
     useI18n: () => ({
       t: (key: string) => key,
-      locale: { value: 'zh-CN' },
+      locale: { value: 'vi-VN' },
     }),
   }
 })
@@ -102,7 +102,7 @@ describe('AirwallexPaymentView', () => {
     expect(airwallexInit).toHaveBeenCalledWith({
       env: 'demo',
       enabledElements: ['payments'],
-      locale: 'zh',
+      locale: 'en',
     })
     expect(redirectToCheckout).toHaveBeenCalledWith(expect.objectContaining({
       intent_id: 'int_awx_101',

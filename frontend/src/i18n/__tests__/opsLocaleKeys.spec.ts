@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import en from '@/i18n/locales/en'
-import zh from '@/i18n/locales/zh'
+import vietnamese from '@/i18n/locales/vi'
 
 function flattenKeys(obj: Record<string, any>, prefix = ''): string[] {
   const keys: string[] = []
@@ -38,9 +38,9 @@ describe('ops locale key completeness', () => {
   }
 
   for (const key of requiredKeys) {
-    it(`zh locale has ${key}`, () => {
-      const zhKeys = flattenKeys(zh)
-      expect(zhKeys).toContain(key)
+    it(`vietnamese locale has ${key}`, () => {
+      const vietnameseKeys = flattenKeys(vietnamese)
+      expect(vietnameseKeys).toContain(key)
     })
   }
 })
@@ -59,9 +59,9 @@ describe('groups locale key completeness', () => {
   ]
 
   for (const key of webSearchPricingKeys) {
-    it(`en and zh locales both have ${key}`, () => {
+    it(`en and vietnamese locales both have ${key}`, () => {
       expect(flattenKeys(en)).toContain(key)
-      expect(flattenKeys(zh)).toContain(key)
+      expect(flattenKeys(vietnamese)).toContain(key)
     })
   }
 })

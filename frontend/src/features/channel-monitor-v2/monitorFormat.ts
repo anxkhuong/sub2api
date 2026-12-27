@@ -12,10 +12,9 @@ import { formatCompactNumber } from '@/utils/format'
 export function monitorIntlLocale(): string {
   if (typeof document !== 'undefined') {
     const htmlLang = document.documentElement.getAttribute('lang')?.trim()
-    if (htmlLang) return htmlLang
+    if (htmlLang === 'vi' || htmlLang === 'en') return htmlLang
   }
-  if (typeof navigator !== 'undefined' && navigator.language) return navigator.language
-  return 'zh-CN'
+  return 'en'
 }
 
 export function formatMonitorNumber(value: number, compactAt = 10000, locale = monitorIntlLocale()): string {

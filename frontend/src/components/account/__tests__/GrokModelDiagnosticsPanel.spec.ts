@@ -6,9 +6,9 @@ import { formatDateTime } from '@/utils/format'
 
 const originalI18nT = i18n.global.t.bind(i18n.global)
 import enAccounts from '@/i18n/locales/en/admin/accounts'
-import zhAccounts from '@/i18n/locales/zh/admin/accounts'
+import vietnameseAccounts from '@/i18n/locales/vi/admin/accounts'
 import enCommon from '@/i18n/locales/en/common'
-import zhCommon from '@/i18n/locales/zh/common'
+import vietnameseCommon from '@/i18n/locales/vi/common'
 import type { GrokModelDiagnostics } from '@/types'
 
 const { tMock } = vi.hoisted(() => ({
@@ -27,9 +27,9 @@ vi.mock('vue-i18n', async () => {
 
 import GrokModelDiagnosticsPanel from '../GrokModelDiagnosticsPanel.vue'
 
-const NOT_LISTED_ZH = '未在该账号此端点的当前目录中发现'
-const SAVED_CONFIG_ZH = '诊断基于已保存配置，请保存后重新同步'
-const REQUESTS_NOT_BLOCKED_ZH = '请求不会被阻断'
+const NOT_LISTED_ZH = "Không tìm thấy trong danh mục hiện thời cho tài khoản này và điểm kết thúc"
+const SAVED_CONFIG_ZH = "Chẩn đoán phản ánh cấu hình đã lưu. Lưu các sửa đổi, rồi đồng bộ lại."
+const REQUESTS_NOT_BLOCKED_ZH = "Yêu cầu vẫn chưa bị chặn."
 const REQUIRED_KEYS = [
   'title',
   'configuredModels',
@@ -92,16 +92,16 @@ const EXPIRES_AT = '2026-10-25T12:00:05.000Z'
 const LONG_ENDPOINT = `https://relay.example.com/${'endpoint-segment-'.repeat(12)}v1/models`
 const LONG_MODEL = `grok-${'very-long-model-id-'.repeat(8)}custom`
 
-let locale: 'en' | 'zh' = 'zh'
+let locale: 'en' | 'vi' = 'vi'
 const initialI18nLocale = i18n.global.locale.value
 const initialI18nMessages = {
   en: i18n.global.getLocaleMessage('en'),
-  zh: i18n.global.getLocaleMessage('zh')
+  vi: i18n.global.getLocaleMessage('vi')
 }
 
 function lookup(key: string, params?: Record<string, unknown>): string {
-  const root = locale === 'zh'
-    ? { ...zhCommon, admin: zhAccounts }
+  const root = locale === 'vi'
+    ? { ...vietnameseCommon, admin: vietnameseAccounts }
     : { ...enCommon, admin: enAccounts }
   let current: unknown = root
   for (const segment of key.split('.')) {
@@ -113,8 +113,8 @@ function lookup(key: string, params?: Record<string, unknown>): string {
     : key
 }
 
-function syncI18nLocale(nextLocale: 'en' | 'zh') {
-  const dict = nextLocale === 'zh' ? zhCommon : enCommon
+function syncI18nLocale(nextLocale: 'en' | 'vi') {
+  const dict = nextLocale === 'vi' ? vietnameseCommon : enCommon
   i18n.global.locale.value = nextLocale
   // The test build of vue-i18n is runtime-only, so formatRelativeTime cannot
   // compile `{n}` itself. Route that global helper through the same locale objects.
@@ -132,7 +132,7 @@ function syncI18nLocale(nextLocale: 'en' | 'zh') {
 
 function mountPanel(
   props: Record<string, unknown> = {},
-  nextLocale: 'en' | 'zh' = 'zh'
+  nextLocale: 'en' | 'vi' = 'vi'
 ) {
   locale = nextLocale
   syncI18nLocale(nextLocale)
@@ -199,26 +199,26 @@ describe('GrokModelDiagnosticsPanel', () => {
     vi.restoreAllMocks()
     ;(i18n.global as { t: typeof originalI18nT }).t = originalI18nT
     i18n.global.setLocaleMessage('en', initialI18nMessages.en)
-    i18n.global.setLocaleMessage('zh', initialI18nMessages.zh)
+    i18n.global.setLocaleMessage('vi', initialI18nMessages.vietnamese)
     i18n.global.locale.value = initialI18nLocale
   })
 
-  it('keeps English and Chinese diagnostic copy isomorphic and non-empty', () => {
+  it('keeps English and Vietnamese diagnostic copy isomorphic and non-empty', () => {
     const en = (enAccounts as { accounts: { grokModelDiagnostics?: Record<string, string> } }).accounts.grokModelDiagnostics
-    const zh = (zhAccounts as { accounts: { grokModelDiagnostics?: Record<string, string> } }).accounts.grokModelDiagnostics
+    const vietnamese = (vietnameseAccounts as { accounts: { grokModelDiagnostics?: Record<string, string> } }).accounts.grokModelDiagnostics
     expect(en).toBeTruthy()
-    expect(zh).toBeTruthy()
-    expect(Object.keys(en!).sort()).toEqual(Object.keys(zh!).sort())
+    expect(vietnamese).toBeTruthy()
+    expect(Object.keys(en!).sort()).toEqual(Object.keys(vietnamese!).sort())
     for (const key of REQUIRED_KEYS) {
       expect(en![key]?.trim()).toBeTruthy()
-      expect(zh![key]?.trim()).toBeTruthy()
+      expect(vietnamese![key]?.trim()).toBeTruthy()
     }
-    expect(zh!.notListed).toBe(NOT_LISTED_ZH)
-    expect(zh!.savedConfigOnly).toBe(SAVED_CONFIG_ZH)
-    expect(zh!.compatibilityNotice).toBe(REQUESTS_NOT_BLOCKED_ZH)
-    expect(zhCommon.common.loading.trim()).toBeTruthy()
+    expect(vietnamese!.notListed).toBe(NOT_LISTED_ZH)
+    expect(vietnamese!.savedConfigOnly).toBe(SAVED_CONFIG_ZH)
+    expect(vietnamese!.compatibilityNotice).toBe(REQUESTS_NOT_BLOCKED_ZH)
+    expect(vietnameseCommon.common.loading.trim()).toBeTruthy()
     expect(enCommon.common.loading.trim()).toBeTruthy()
-    expect(zhCommon.common.refresh.trim()).toBeTruthy()
+    expect(vietnameseCommon.common.refresh.trim()).toBeTruthy()
     expect(enCommon.common.refresh.trim()).toBeTruthy()
   })
 
@@ -229,11 +229,11 @@ describe('GrokModelDiagnosticsPanel', () => {
     const text = wrapper.text()
     expect(text).toContain('https://cli-chat-proxy.grok.com/v1/models')
     expect(text).toContain(formatDateTime(FETCHED_AT))
-    expect(text).toContain('最后成功')
-    expect(text).toContain('最近尝试')
-    expect(text).toContain('同步成功')
+    expect(text).toContain("Thành công cuối cùng")
+    expect(text).toContain("Nỗ lực cuối cùng")
+    expect(text).toContain("Đồng bộ hoá được")
     expect(text).not.toContain('success')
-    expect(text).toContain('当前有效')
+    expect(text).toContain("Hiện tại")
     expect(text).toContain('grok-4.5')
     expect(text).toContain('grok-4.6')
     expect(text).toContain('grok-4.7')
@@ -244,11 +244,11 @@ describe('GrokModelDiagnosticsPanel', () => {
     expect(text).toContain(REQUESTS_NOT_BLOCKED_ZH)
     expect(text).toContain('friendly')
     expect(text).toContain('custom-*')
-    expect(text).toContain('无法逐项核验')
+    expect(text).toContain("Không thể kiểm tra mục theo mục")
     expect(text).toContain('grok-imagine-image')
-    expect(text).toContain('不在此文本目录范围内')
-    expect(text).toContain('已保存配置核对')
-    expect(text).toContain('上游目录')
+    expect(text).toContain("Bên ngoài danh mục văn bản này")
+    expect(text).toContain("Cấu hình đã lưu")
+    expect(text).toContain("Danh mục dòng ngược")
   })
 
   it('renders the same sections in English', async () => {
@@ -273,20 +273,20 @@ describe('GrokModelDiagnosticsPanel', () => {
     vi.setSystemTime(START)
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response())
     const wrapper = track(mountPanel({ diagnostics: freshDiagnostics() }))
-    expect(wrapper.text()).toContain('1 个映射目标未在当前目录中发现')
-    expect(wrapper.text()).toContain('当前有效')
+    expect(wrapper.text()).toContain("Không tìm thấy mục tiêu đang được lắp trong danh mục hiện thời: 1")
+    expect(wrapper.text()).toContain("Hiện tại")
 
     await vi.advanceTimersByTimeAsync(5000)
 
-    expect(wrapper.text()).toContain('历史目录')
-    expect(wrapper.text()).not.toContain('当前有效')
+    expect(wrapper.text()).toContain("Danh mục lịch sử")
+    expect(wrapper.text()).not.toContain("Hiện tại")
     expect(wrapper.text()).not.toContain(NOT_LISTED_ZH)
     expect(wrapper.text()).not.toContain(REQUESTS_NOT_BLOCKED_ZH)
     await openDetails(wrapper)
     const text = wrapper.text()
     expect(text).toContain('composer-2.5')
     expect(text).toContain(formatDateTime(FETCHED_AT))
-    expect(text).toContain('历史记录，需重新同步后核验')
+    expect(text).toContain("Lịch sử; đồng bộ một lần nữa để xác minh")
     expect(fetchSpy).not.toHaveBeenCalled()
   })
 
@@ -304,11 +304,11 @@ describe('GrokModelDiagnosticsPanel', () => {
     }))
     await openDetails(wrapper)
     const text = wrapper.text()
-    expect(text).toContain('未知')
+    expect(text).toContain("Không rõ")
     expect(text).not.toContain(invalid)
     expect(text).not.toContain('tomorrow')
     expect(text).not.toContain(NOT_LISTED_ZH)
-    expect(text).not.toContain('当前有效')
+    expect(text).not.toContain("Hiện tại")
   })
 
   it.each([
@@ -335,16 +335,16 @@ describe('GrokModelDiagnosticsPanel', () => {
     }))
     await openDetails(wrapper)
     const text = wrapper.text()
-    expect(text).toContain('未知')
+    expect(text).toContain("Không rõ")
     expect(text).not.toContain(invalid)
     if (normalized) expect(text).not.toContain(normalized)
     expect(text).not.toContain(NOT_LISTED_ZH)
-    expect(text).not.toContain('当前有效')
-    expect(wrapper.get('[data-testid="grok-diagnostics-state"]').text()).not.toContain('历史目录')
-    expect(text).not.toContain('来源已变更')
+    expect(text).not.toContain("Hiện tại")
+    expect(wrapper.get('[data-testid="grok-diagnostics-state"]').text()).not.toContain("Danh mục lịch sử")
+    expect(text).not.toContain("Nguồn đã thay đổi")
     const details = wrapper.get('[data-testid="grok-diagnostics-details"]')
-    expect(details.get('dt').text()).toBe('历史目录来源')
-    expect(details.findAll('h4')[0].text()).toBe('历史目录')
+    expect(details.get('dt').text()).toBe("Nguồn danh mục lịch sử")
+    expect(details.findAll('h4')[0].text()).toBe("Danh mục lịch sử")
   })
 
   it('keeps a real leap day, numeric offset, and fractional second as the last success', async () => {
@@ -364,10 +364,10 @@ describe('GrokModelDiagnosticsPanel', () => {
     }))
     await openDetails(wrapper)
     const text = wrapper.text()
-    expect(text).toContain('当前有效')
+    expect(text).toContain("Hiện tại")
     expect(text).toContain(formatDateTime(leapDay))
     expect(text).toContain(NOT_LISTED_ZH)
-    expect(text).not.toContain('未知')
+    expect(text).not.toContain("Không rõ")
   })
 
   it('does not present a future fetched_at echo as a successful observation', async () => {
@@ -388,15 +388,15 @@ describe('GrokModelDiagnosticsPanel', () => {
     }))
     await openDetails(wrapper)
     const text = wrapper.text()
-    expect(text).toContain('未知')
+    expect(text).toContain("Không rõ")
     expect(text).not.toContain(formatDateTime(future))
     expect(text).not.toContain(NOT_LISTED_ZH)
-    expect(text).not.toContain('当前有效')
+    expect(text).not.toContain("Hiện tại")
     expect(text).toContain('grok-4.7')
-    expect(wrapper.get('[data-testid="grok-diagnostics-state"]').text()).not.toContain('历史目录')
+    expect(wrapper.get('[data-testid="grok-diagnostics-state"]').text()).not.toContain("Danh mục lịch sử")
     const details = wrapper.get('[data-testid="grok-diagnostics-details"]')
-    expect(details.get('dt').text()).toBe('历史目录来源')
-    expect(details.findAll('h4')[0].text()).toBe('历史目录')
+    expect(details.get('dt').text()).toBe("Nguồn danh mục lịch sử")
+    expect(details.findAll('h4')[0].text()).toBe("Danh mục lịch sử")
   })
 
   it('treats listed rows in a stale catalog as history rather than a current result', async () => {
@@ -413,13 +413,13 @@ describe('GrokModelDiagnosticsPanel', () => {
     }))
     await openDetails(wrapper)
     const text = wrapper.text()
-    expect(text).toContain('历史目录')
+    expect(text).toContain("Danh mục lịch sử")
     expect(text).toContain('friendly')
     expect(text).toContain('grok-4.7')
-    expect(text).toContain('历史记录，需重新同步后核验')
-    expect(text).not.toContain('当前目录中已发现')
+    expect(text).toContain("Lịch sử; đồng bộ một lần nữa để xác minh")
+    expect(text).not.toContain("Tìm thấy trong danh mục hiện thời")
     expect(text).not.toContain(NOT_LISTED_ZH)
-    expect(text).not.toContain('当前有效')
+    expect(text).not.toContain("Hiện tại")
   })
 
   it('shows a source change without borrowing the previous catalog as current', async () => {
@@ -432,7 +432,7 @@ describe('GrokModelDiagnosticsPanel', () => {
         ]
       })
     }))
-    expect(wrapper.text()).toContain('来源已变更')
+    expect(wrapper.text()).toContain("Nguồn đã thay đổi")
     expect(wrapper.text()).not.toContain(NOT_LISTED_ZH)
     await openDetails(wrapper)
     expect(wrapper.text()).toContain(LONG_ENDPOINT)
@@ -451,14 +451,14 @@ describe('GrokModelDiagnosticsPanel', () => {
         }
       })
     }))
-    expect(wrapper.get('[data-testid="grok-diagnostics-state"]').text()).toContain('同步失败')
-    expect(wrapper.text()).toContain('上次成功的目录仍在有效期内')
+    expect(wrapper.get('[data-testid="grok-diagnostics-state"]').text()).toContain("Lỗi đồng bộ")
+    expect(wrapper.text()).toContain('Danh mục từ lần đồng bộ thành công gần nhất vẫn còn hiệu lực')
     await openDetails(wrapper)
     const text = wrapper.text()
     expect(text).toContain(formatDateTime(FETCHED_AT))
     expect(text).not.toContain('failed')
     expect(text).not.toContain('upstream_unavailable')
-    expect(text).toContain('同步未成功，请稍后重试')
+    expect(text).toContain("Đồng bộ đã không thành công.")
     expect(text).toContain(formatDateTime('2026-10-25T11:50:02.000Z'))
     expect(text).toContain(NOT_LISTED_ZH)
   })
@@ -468,10 +468,10 @@ describe('GrokModelDiagnosticsPanel', () => {
       diagnostics: freshDiagnostics(),
       refreshFailed: true
     }))
-    expect(wrapper.text()).toContain('无法获取最新状态')
-    expect(wrapper.text()).toContain('当前有效')
+    expect(wrapper.text()).toContain("Không thể nạp trạng thái mới nhất")
+    expect(wrapper.text()).toContain("Hiện tại")
     expect(wrapper.get('[data-testid="grok-diagnostics-missing-summary"]').text())
-      .toContain('1 个映射目标未在当前目录中发现')
+      .toContain("Không tìm thấy mục tiêu đang được lắp trong danh mục hiện thời: 1")
     await openDetails(wrapper)
     expect(wrapper.text()).toContain('grok-4.7')
     expect(wrapper.text()).toContain(NOT_LISTED_ZH)
@@ -483,24 +483,24 @@ describe('GrokModelDiagnosticsPanel', () => {
       dirty: true
     }))
     const text = wrapper.text()
-    expect(text).toContain('诊断基于已保存配置。当前修改尚未保存，保存后请重新同步。')
-    expect(text).toContain('1 个映射目标未在当前目录中发现')
-    expect(text).toContain('当前有效')
+    expect(text).toContain("Chẩn đoán dùng cấu hình đã lưu. Lưu các thay đổi rồi đồng bộ lại.")
+    expect(text).toContain("Không tìm thấy mục tiêu đang được lắp trong danh mục hiện thời: 1")
+    expect(text).toContain("Hiện tại")
   })
 
   it('shows unknown when no diagnostics are available and does not offer sync by default', () => {
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response())
     const wrapper = track(mountPanel())
-    expect(wrapper.text()).toContain('未知')
+    expect(wrapper.text()).toContain("Không rõ")
     expect(wrapper.find('[data-testid="grok-diagnostics-sync"]').exists()).toBe(false)
     expect(fetchSpy).not.toHaveBeenCalled()
   })
 
   it.each([
     {
-      locale: 'zh' as const,
-      visibleLabel: zhAccounts.accounts.grokModelDiagnostics.syncCatalog,
-      savedConfig: zhAccounts.accounts.grokModelDiagnostics.syncSavedConfig
+      locale: 'vi' as const,
+      visibleLabel: vietnameseAccounts.accounts.grokModelDiagnostics.syncCatalog,
+      savedConfig: vietnameseAccounts.accounts.grokModelDiagnostics.syncSavedConfig
     },
     {
       locale: 'en' as const,
@@ -530,7 +530,7 @@ describe('GrokModelDiagnosticsPanel', () => {
 
   it('shows the existing loading copy without hiding the catalog', async () => {
     const wrapper = track(mountPanel({ diagnostics: freshDiagnostics(), loading: true }))
-    expect(wrapper.text()).toContain(zhCommon.common.loading)
+    expect(wrapper.text()).toContain(vietnameseCommon.common.loading)
     await openDetails(wrapper)
     expect(wrapper.text()).toContain('grok-4.7')
   })
@@ -563,7 +563,7 @@ describe('GrokModelDiagnosticsPanel', () => {
     expect(detailToggle.attributes('aria-expanded')).toBe('false')
     expect(wrapper.find('[data-testid="grok-diagnostics-details"]').exists()).toBe(false)
     expect(wrapper.get('[data-testid="grok-diagnostics-missing-summary"]').text())
-      .toContain('1 个映射目标未在当前目录中发现')
+      .toContain("Không tìm thấy mục tiêu đang được lắp trong danh mục hiện thời: 1")
     await wrapper.get('[data-testid="grok-diagnostics-difference-toggle"]').trigger('click')
     expect(wrapper.get('[data-testid="grok-diagnostics-difference-list"]').text())
       .toContain('grok-composer-2.5-fast')
@@ -572,9 +572,9 @@ describe('GrokModelDiagnosticsPanel', () => {
       .toBe('https://cli-chat-proxy.grok.com/v1/models')
     const saved = wrapper.get('[data-testid="grok-diagnostics-mappings"]').text()
     expect(saved).toContain('custom-*')
-    expect(saved).toContain('无法逐项核验')
+    expect(saved).toContain("Không thể kiểm tra mục theo mục")
     expect(saved).toContain('grok-imagine-image')
-    expect(saved).toContain('不在此文本目录范围内')
+    expect(saved).toContain("Bên ngoài danh mục văn bản này")
   })
 
   it('omits an empty gap warning and still opens wildcard and media rows', async () => {
@@ -593,9 +593,9 @@ describe('GrokModelDiagnosticsPanel', () => {
     await openDetails(wrapper)
     const saved = wrapper.get('[data-testid="grok-diagnostics-mappings"]').text()
     expect(saved).toContain('custom-*')
-    expect(saved).toContain('无法逐项核验')
+    expect(saved).toContain("Không thể kiểm tra mục theo mục")
     expect(saved).toContain('grok-imagine-image')
-    expect(saved).toContain('不在此文本目录范围内')
+    expect(saved).toContain("Bên ngoài danh mục văn bản này")
     expect(saved).not.toContain(NOT_LISTED_ZH)
   })
 
@@ -610,10 +610,10 @@ describe('GrokModelDiagnosticsPanel', () => {
         ]
       })
     }))
-    expect(wrapper.get('[data-testid="grok-diagnostics-summary"]').text()).toContain('4 个模型')
+    expect(wrapper.get('[data-testid="grok-diagnostics-summary"]').text()).toContain("Mô hình: 4")
     expect(wrapper.get('[data-testid="grok-diagnostics-missing-summary"]').text())
-      .toContain('2 个映射目标未在当前目录中发现')
-    expect(wrapper.text()).toContain('仅作提醒，不会阻断请求或删除映射。')
+      .toContain("Không tìm thấy mục tiêu đang được lắp trong danh mục hiện thời: 2")
+    expect(wrapper.text()).toContain("Chỉ thông tin, yêu cầu và bản đồ không thay đổi.")
     await wrapper.get('[data-testid="grok-diagnostics-difference-toggle"]').trigger('click')
     const diffs = wrapper.get('[data-testid="grok-diagnostics-difference-list"]').text()
     expect(diffs).toContain('composer-a')
@@ -625,19 +625,19 @@ describe('GrokModelDiagnosticsPanel', () => {
     await openDetails(wrapper)
     const saved = wrapper.get('[data-testid="grok-diagnostics-mappings"]').text()
     expect(saved).toContain('custom-*')
-    expect(saved).toContain('无法逐项核验')
+    expect(saved).toContain("Không thể kiểm tra mục theo mục")
     expect(saved).toContain('grok-imagine-image')
-    expect(saved).toContain('不在此文本目录范围内')
+    expect(saved).toContain("Bên ngoài danh mục văn bản này")
   })
 
   it.each([
-    ['configuration', '上游配置不可用'],
-    ['http_error', '上游请求失败'],
-    ['transport', '连接上游失败'],
-    ['invalid_response', '无法识别返回的目录'],
-    ['empty_catalog', '未获得有效模型目录'],
-    ['too_large', '目录超过读取上限'],
-    ['persistence', '目录保存失败']
+    ['configuration', "Cấu hình ngược dòng không sẵn sàng"],
+    ['http_error', "Yêu cầu ngược dòng thất bại"],
+    ['transport', "Không thể kết nối tới dòng ngược"],
+    ['invalid_response', "Không thể phân tích danh mục đã quay về"],
+    ['empty_catalog', "Không có danh mục mô hình sử dụng được được trả lại"],
+    ['too_large', "Danh mục vượt quá giới hạn đọc"],
+    ['persistence', "Không thể lưu danh mục"]
   ])('explains a fresh catalog failure %s without the raw code', async (code, label) => {
     const finished = '2026-10-25T11:50:02.000Z'
     const wrapper = track(mountPanel({
@@ -650,8 +650,8 @@ describe('GrokModelDiagnosticsPanel', () => {
         }
       })
     }))
-    expect(wrapper.get('[data-testid="grok-diagnostics-state"]').text()).toContain('同步失败')
-    expect(wrapper.text()).toContain('上次成功的目录仍在有效期内')
+    expect(wrapper.get('[data-testid="grok-diagnostics-state"]').text()).toContain("Lỗi đồng bộ")
+    expect(wrapper.text()).toContain('Danh mục từ lần đồng bộ thành công gần nhất vẫn còn hiệu lực')
     expect(wrapper.text()).not.toContain(code)
     expect(wrapper.text()).not.toContain('failed')
     await openDetails(wrapper)
@@ -676,11 +676,11 @@ describe('GrokModelDiagnosticsPanel', () => {
     }))
     await openDetails(wrapper)
     const attempt = wrapper.get('[data-testid="grok-diagnostics-last-attempt"]').text()
-    expect(attempt).toContain('同步未成功，请稍后重试')
+    expect(attempt).toContain("Đồng bộ đã không thành công.")
     expect(attempt).not.toContain('upstream_unavailable')
     expect(attempt).not.toContain('failed')
     expect(attempt).not.toMatch(/\b[45]\d\d\b/)
-    expect(wrapper.get('[data-testid="grok-diagnostics-state"]').text()).toContain('同步失败')
+    expect(wrapper.get('[data-testid="grok-diagnostics-state"]').text()).toContain("Lỗi đồng bộ")
     expect(wrapper.text()).toContain(formatDateTime(FETCHED_AT))
   })
 
@@ -697,10 +697,10 @@ describe('GrokModelDiagnosticsPanel', () => {
     }))
     await openDetails(wrapper)
     const attempt = wrapper.get('[data-testid="grok-diagnostics-last-attempt"]').text()
-    expect(attempt).toContain('状态未知')
+    expect(attempt).toContain("Chưa rõ trạng thái")
     expect(attempt).not.toContain('weird_status')
     expect(attempt).not.toContain('http_error')
-    expect(attempt).not.toContain('上游请求失败')
+    expect(attempt).not.toContain("Yêu cầu ngược dòng thất bại")
   })
 
   it.each(['__proto__', 'constructor', 'toString'] as const)(
@@ -716,13 +716,13 @@ describe('GrokModelDiagnosticsPanel', () => {
           }
         })
       }))
-      expect(wrapper.get('[data-testid="grok-diagnostics-state"]').text()).toContain('当前有效')
+      expect(wrapper.get('[data-testid="grok-diagnostics-state"]').text()).toContain("Hiện tại")
       await openDetails(wrapper)
       const attempt = wrapper.get('[data-testid="grok-diagnostics-last-attempt"]').text()
-      expect(attempt).toContain('状态未知')
+      expect(attempt).toContain("Chưa rõ trạng thái")
       expect(attempt).not.toContain(status)
       expect(attempt).not.toContain('http_error')
-      expect(attempt).not.toContain('上游请求失败')
+      expect(attempt).not.toContain("Yêu cầu ngược dòng thất bại")
       expect(attempt).not.toContain('[object Object]')
     }
   )
@@ -740,14 +740,14 @@ describe('GrokModelDiagnosticsPanel', () => {
           }
         })
       }))
-      expect(wrapper.get('[data-testid="grok-diagnostics-state"]').text()).toContain('同步失败')
-      expect(wrapper.text()).toContain('同步未成功，请稍后重试')
+      expect(wrapper.get('[data-testid="grok-diagnostics-state"]').text()).toContain("Lỗi đồng bộ")
+      expect(wrapper.text()).toContain("Đồng bộ đã không thành công.")
       expect(wrapper.text()).not.toContain(code)
       expect(wrapper.text()).not.toContain('[object Object]')
       await openDetails(wrapper)
       const attempt = wrapper.get('[data-testid="grok-diagnostics-last-attempt"]').text()
-      expect(attempt).toContain('同步失败')
-      expect(attempt).toContain('同步未成功，请稍后重试')
+      expect(attempt).toContain("Lỗi đồng bộ")
+      expect(attempt).toContain("Đồng bộ đã không thành công.")
       expect(attempt).not.toContain(code)
       expect(attempt).not.toContain('failed')
     }
@@ -765,18 +765,18 @@ describe('GrokModelDiagnosticsPanel', () => {
       })
     }))
     const state = wrapper.get('[data-testid="grok-diagnostics-state"]').text()
-    expect(state).toContain('使用已配置模型补充能力')
-    expect(wrapper.text()).toContain('本次未获得实时目录，仅用已配置模型补充能力信息。')
-    expect(wrapper.text()).toContain('上次成功的目录仍在有效期内')
+    expect(state).toContain("Khả năng làm giàu sử dụng mô hình cấu hình")
+    expect(wrapper.text()).toContain("Không có danh mục trực tiếp nào được lấy ra; các mô hình cấu hình chỉ được dùng để làm phong phú khả năng.")
+    expect(wrapper.text()).toContain('Danh mục từ lần đồng bộ thành công gần nhất vẫn còn hiệu lực')
     expect(wrapper.text()).not.toContain('configured_fallback')
-    expect(wrapper.text()).not.toContain('同步成功')
+    expect(wrapper.text()).not.toContain("Đồng bộ hoá được")
     expect(wrapper.get('[data-testid="grok-diagnostics-missing-summary"]').text())
-      .toContain('1 个映射目标未在当前目录中发现')
+      .toContain("Không tìm thấy mục tiêu đang được lắp trong danh mục hiện thời: 1")
     await wrapper.get('[data-testid="grok-diagnostics-difference-toggle"]').trigger('click')
     const diffs = wrapper.get('[data-testid="grok-diagnostics-difference-list"]').text()
     expect(diffs).toContain('grok-composer-2.5-fast')
-    expect(diffs).toContain('上次成功')
-    expect(diffs).not.toContain('同步成功')
+    expect(diffs).toContain('Thành công cuối cùng:')
+    expect(diffs).not.toContain("Đồng bộ hoá được")
     await openDetails(wrapper)
     expect(wrapper.text()).toContain(formatDateTime(FETCHED_AT))
     expect(wrapper.get('[data-testid="grok-diagnostics-last-success"]').text()).not.toContain(formatDateTime(attemptFinished))
@@ -801,24 +801,24 @@ describe('GrokModelDiagnosticsPanel', () => {
       })
     }))
     expect(wrapper.find('[data-testid="grok-diagnostics-missing-summary"]').exists()).toBe(false)
-    expect(wrapper.get('[data-testid="grok-diagnostics-state"]').text()).not.toContain('当前有效')
-    expect(wrapper.text()).toContain('本次未获得实时目录，仅用已配置模型补充能力信息。')
-    expect(wrapper.text()).toContain('暂无可信目录，不能判断当前映射差异。')
-    expect(wrapper.get('[data-testid="grok-diagnostics-last-success"]').text()).toContain('未知')
+    expect(wrapper.get('[data-testid="grok-diagnostics-state"]').text()).not.toContain("Hiện tại")
+    expect(wrapper.text()).toContain("Không có danh mục trực tiếp nào được lấy ra; các mô hình cấu hình chỉ được dùng để làm phong phú khả năng.")
+    expect(wrapper.text()).toContain("Không có mục lục đáng tin cậy nào có thể so sánh bản đồ.")
+    expect(wrapper.get('[data-testid="grok-diagnostics-last-success"]').text()).toContain("Không rõ")
     expect(wrapper.text()).not.toContain(formatDateTime('2026-10-25T11:40:00.000Z'))
     await openDetails(wrapper)
     expect(wrapper.text()).toContain('configured-only')
     expect(wrapper.text()).not.toContain(NOT_LISTED_ZH)
-    expect(wrapper.text()).toContain('历史记录，需重新同步后核验')
-    expect(wrapper.get('[data-testid="grok-diagnostics-state"]').text()).toContain('未知')
+    expect(wrapper.text()).toContain("Lịch sử; đồng bộ một lần nữa để xác minh")
+    expect(wrapper.get('[data-testid="grok-diagnostics-state"]').text()).toContain("Không rõ")
     const details = wrapper.get('[data-testid="grok-diagnostics-details"]')
-    expect(details.get('dt').text()).toBe('历史目录来源')
-    expect(details.findAll('h4')[0].text()).toBe('历史目录')
+    expect(details.get('dt').text()).toBe("Nguồn danh mục lịch sử")
+    expect(details.findAll('h4')[0].text()).toBe("Danh mục lịch sử")
   })
 
   it.each([
-    ['stale', '2026-10-25T05:00:00.000Z', '2026-10-25T11:00:00.000Z', '历史目录', '目录已过期，重新同步后再比较映射。'],
-    ['source_changed', FETCHED_AT, EXPIRES_AT, '来源已变更', '来源已变更，请重新同步。']
+    ['stale', '2026-10-25T05:00:00.000Z', '2026-10-25T11:00:00.000Z', "Danh mục lịch sử", "Danh mục đã hết. Đồng bộ lại để so sánh bản đồ."],
+    ['source_changed', FETCHED_AT, EXPIRES_AT, "Nguồn đã thay đổi", "Nguồn tin đã thay đổi."]
   ] as const)('keeps a %s catalog readable without current gap claims', async (state, fetched, expires, label, notice) => {
     const wrapper = track(mountPanel({
       diagnostics: freshDiagnostics({
@@ -836,18 +836,18 @@ describe('GrokModelDiagnosticsPanel', () => {
     }))
     expect(wrapper.find('[data-testid="grok-diagnostics-missing-summary"]').exists()).toBe(false)
     expect(wrapper.get('[data-testid="grok-diagnostics-state"]').text()).toContain(label)
-    expect(wrapper.get('[data-testid="grok-diagnostics-summary"]').text()).toContain('2 个历史模型')
+    expect(wrapper.get('[data-testid="grok-diagnostics-summary"]').text()).toContain("Mô hình lịch sử: 2")
     expect(wrapper.text()).toContain(notice)
     expect(wrapper.text()).not.toContain(NOT_LISTED_ZH)
     await openDetails(wrapper)
     const text = wrapper.text()
     expect(text).toContain('grok-4.7')
     expect(text).toContain(LONG_MODEL)
-    expect(text).toContain('历史目录')
-    expect(text).toContain('历史记录，需重新同步后核验')
-    expect(text).toContain('无法逐项核验')
+    expect(text).toContain("Danh mục lịch sử")
+    expect(text).toContain("Lịch sử; đồng bộ một lần nữa để xác minh")
+    expect(text).toContain("Không thể kiểm tra mục theo mục")
     expect(text).not.toContain(NOT_LISTED_ZH)
-    expect(text).not.toContain('当前目录中已发现')
+    expect(text).not.toContain("Tìm thấy trong danh mục hiện thời")
     expect(wrapper.get('[data-testid="grok-diagnostics-endpoint"]').text()).toBe(LONG_ENDPOINT)
     expect(wrapper.get('[data-testid="grok-diagnostics-endpoint"]').classes()).toContain('break-all')
   })
@@ -864,17 +864,17 @@ describe('GrokModelDiagnosticsPanel', () => {
         ]
       })
     }))
-    expect(wrapper.get('[data-testid="grok-diagnostics-state"]').text()).toContain('未知')
-    expect(wrapper.text()).toContain('暂无可信目录，不能判断当前映射差异。')
+    expect(wrapper.get('[data-testid="grok-diagnostics-state"]').text()).toContain("Không rõ")
+    expect(wrapper.text()).toContain("Không có mục lục đáng tin cậy nào có thể so sánh bản đồ.")
     expect(wrapper.find('[data-testid="grok-diagnostics-missing-summary"]').exists()).toBe(false)
     await openDetails(wrapper)
     expect(wrapper.text()).toContain('grok-4.7')
     expect(wrapper.text()).not.toContain(NOT_LISTED_ZH)
-    expect(wrapper.text()).toContain('历史记录，需重新同步后核验')
-    expect(wrapper.get('[data-testid="grok-diagnostics-state"]').text()).not.toContain('历史目录')
+    expect(wrapper.text()).toContain("Lịch sử; đồng bộ một lần nữa để xác minh")
+    expect(wrapper.get('[data-testid="grok-diagnostics-state"]').text()).not.toContain("Danh mục lịch sử")
     const details = wrapper.get('[data-testid="grok-diagnostics-details"]')
-    expect(details.get('dt').text()).toBe('历史目录来源')
-    expect(details.findAll('h4')[0].text()).toBe('历史目录')
+    expect(details.get('dt').text()).toBe("Nguồn danh mục lịch sử")
+    expect(details.findAll('h4')[0].text()).toBe("Danh mục lịch sử")
   })
 
   it('keeps refresh failure, the unsaved hint, and trusted gaps together', () => {
@@ -884,13 +884,13 @@ describe('GrokModelDiagnosticsPanel', () => {
       dirty: true
     }))
     const dirty = wrapper.get('[data-testid="grok-diagnostics-dirty"]')
-    expect(wrapper.get('[data-testid="grok-diagnostics-refresh-failed"]').text()).toContain('无法获取最新状态')
-    expect(dirty.text()).toContain('诊断基于已保存配置。当前修改尚未保存，保存后请重新同步。')
+    expect(wrapper.get('[data-testid="grok-diagnostics-refresh-failed"]').text()).toContain("Không thể nạp trạng thái mới nhất")
+    expect(dirty.text()).toContain("Chẩn đoán dùng cấu hình đã lưu. Lưu các thay đổi rồi đồng bộ lại.")
     expect(dirty.classes().join(' ')).not.toMatch(/amber/)
     expect(wrapper.get('[data-testid="grok-diagnostics-missing-summary"]').text())
-      .toContain('1 个映射目标未在当前目录中发现')
-    expect(wrapper.get('[data-testid="grok-diagnostics-state"]').text()).toContain('当前有效')
-    expect(wrapper.get('[data-testid="grok-diagnostics-state"]').text()).not.toContain('同步失败')
+      .toContain("Không tìm thấy mục tiêu đang được lắp trong danh mục hiện thời: 1")
+    expect(wrapper.get('[data-testid="grok-diagnostics-state"]').text()).toContain("Hiện tại")
+    expect(wrapper.get('[data-testid="grok-diagnostics-state"]').text()).not.toContain("Lỗi đồng bộ")
   })
 
   it.each([false, true])('withdraws current gaps at expiry (open=%s)', async (open) => {
@@ -901,7 +901,7 @@ describe('GrokModelDiagnosticsPanel', () => {
     expect(wrapper.find('[data-testid="grok-diagnostics-missing-summary"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="grok-diagnostics-difference-list"]').exists()).toBe(false)
     await wrapper.get('[data-testid="grok-diagnostics-details-toggle"]').trigger('click')
-    expect(wrapper.text()).toContain('历史记录，需重新同步后核验')
+    expect(wrapper.text()).toContain("Lịch sử; đồng bộ một lần nữa để xác minh")
     expect(wrapper.text()).not.toContain(NOT_LISTED_ZH)
     expect(fetchSpy).not.toHaveBeenCalled()
   })
@@ -914,12 +914,12 @@ describe('GrokModelDiagnosticsPanel', () => {
       })
     }))
     const line = () => wrapper.get('[data-testid="grok-diagnostics-last-success"]').text()
-    expect(line()).toContain('上次成功：')
-    expect(line()).toContain('1分钟前')
+    expect(line()).toContain('Thành công cuối cùng:')
+    expect(line()).toContain("1m trước")
     expect(line()).not.toContain(formatDateTime('2026-10-25T11:58:30.000Z'))
     await vi.advanceTimersByTimeAsync(30_000)
-    expect(line()).toContain('2分钟前')
-    expect(line()).not.toContain('1分钟前')
+    expect(line()).toContain("2m trước")
+    expect(line()).not.toContain("1m trước")
   })
 
   it('uses the English relative clock when the fixture locale is English', async () => {
@@ -964,8 +964,8 @@ describe('GrokModelDiagnosticsPanel', () => {
 
   it('connects disclosures with unique ids in one application and clears its clock on unmount', async () => {
     const clearSpy = vi.spyOn(globalThis, 'clearInterval')
-    locale = 'zh'
-    syncI18nLocale('zh')
+    locale = 'vi'
+    syncI18nLocale('vi')
     tMock.mockImplementation(lookup)
     const diagnostics = freshDiagnostics()
     const Harness = defineComponent({

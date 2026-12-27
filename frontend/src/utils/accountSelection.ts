@@ -39,7 +39,7 @@ export async function fetchAllAccountIds(
 
   const uniqueIDs = Array.from(new Set(ids))
   if (uniqueIDs.length !== firstPage.total) {
-    throw new Error('账号列表结果不完整')
+    throw new Error('The account list is incomplete')
   }
   return uniqueIDs
 }

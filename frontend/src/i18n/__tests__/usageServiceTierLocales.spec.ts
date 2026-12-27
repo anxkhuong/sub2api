@@ -1,15 +1,15 @@
 import { describe, expect, it } from 'vitest'
 
 import en from '../locales/en'
-import zh from '../locales/zh'
+import vietnamese from '../locales/vi'
 
 describe('usage service tier locale keys', () => {
-  it('contains zh labels for service tier tooltip', () => {
-    expect(zh.usage.serviceTier).toBe('服务档位')
-    expect(zh.usage.serviceTierPriority).toBe('Fast')
-    expect(zh.usage.serviceTierUltrafast).toBe('Ultrafast')
-    expect(zh.usage.serviceTierFlex).toBe('Flex')
-    expect(zh.usage.serviceTierStandard).toBe('Standard')
+  it('contains vietnamese labels for service tier tooltip', () => {
+    expect(vietnamese.usage.serviceTier).toBe("Mức dịch vụ")
+    expect(vietnamese.usage.serviceTierPriority).toBe('Fast')
+    expect(vietnamese.usage.serviceTierUltrafast).toBe('Ultrafast')
+    expect(vietnamese.usage.serviceTierFlex).toBe('Flex')
+    expect(vietnamese.usage.serviceTierStandard).toBe('Standard')
   })
 
   it('contains en labels for service tier tooltip', () => {

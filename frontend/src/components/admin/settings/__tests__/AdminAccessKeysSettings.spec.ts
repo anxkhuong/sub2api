@@ -1,10 +1,10 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import AdminAccessKeysSettings from '../AdminAccessKeysSettings.vue'
-import zh from '@/i18n/locales/zh/adminAccessKeys'
+import vietnamese from '@/i18n/locales/vi/adminAccessKeys'
 import en from '@/i18n/locales/en/adminAccessKeys'
 import { createI18n } from 'vue-i18n'
-const mountSettings = () => mount(AdminAccessKeysSettings, { global: { plugins: [createI18n({ legacy: false, locale: 'zh', messages: { zh: { adminAccessKeys: zh }, en: { adminAccessKeys: en } } })], stubs: { teleport: true } } })
+const mountSettings = () => mount(AdminAccessKeysSettings, { global: { plugins: [createI18n({ legacy: false, locale: 'vi', messages: { vi: { adminAccessKeys: vietnamese }, en: { adminAccessKeys: en } } })], stubs: { teleport: true } } })
 import { getAllIncludingInactive } from '@/api/admin/groups'
 const mocks = vi.hoisted(() => ({ list: vi.fn(), create: vi.fn(), update: vi.fn(), rotate: vi.fn(), revoke: vi.fn(), deleteRecord: vi.fn(), stepUp: vi.fn((fn: () => unknown) => fn()) }))
 vi.mock('@/api/admin/adminAccessKeys', () => mocks)
@@ -13,28 +13,29 @@ vi.mock('@/components/auth/TotpStepUpDialog.vue', () => ({ default: { template: 
 vi.mock('@/composables/useStepUp', () => ({ useStepUp: () => ({ run: mocks.stepUp }), isStepUpCancelled: () => false }))
 beforeEach(() => {
   vi.clearAllMocks()
+  for (const action of [mocks.create, mocks.update, mocks.rotate, mocks.revoke, mocks.deleteRecord]) action.mockReset()
   vi.mocked(getAllIncludingInactive).mockResolvedValue([{ id: 7, name: '测试分组' }] as Awaited<ReturnType<typeof getAllIncludingInactive>>)
-  mocks.list.mockResolvedValue({ items: [], permissions: [{ id: 'accounts.read', label: '读取账户', scope: 'account', category: '账户' }, { id: 'settings.write', label: '修改设置', scope: 'global', category: '设置' }] })
+  mocks.list.mockResolvedValue({ items: [], permissions: [{ id: 'accounts.read', label: '读取账户', scope: 'account', category: "Tài khoản" }, { id: 'settings.write', label: '修改设置', scope: 'global', category: "Cài đặt" }] })
 })
 describe('管理员受限密钥配置', () => {
-  it('中英文文案键保持一致，模型限制提示采用上游白名单语义', () => {
-    expect(Object.keys(en).sort()).toEqual(Object.keys(zh).sort())
+  it('中英文文案键保持一致，模型限制提示采用上游Danh sách cho phép语义', () => {
+    expect(Object.keys(en).sort()).toEqual(Object.keys(vietnamese).sort())
     expect(en.modelAllowlistHint).toContain('restricts')
-    expect(zh.modelAllowlistHint).toContain('白名单')
+    expect(vietnamese.modelAllowlistHint).toContain('Danh sách cho phép')
   })
   it('加载失败时不允许创建密钥', async () => {
-    mocks.list.mockRejectedValueOnce(new Error('加载失败'))
+    mocks.list.mockRejectedValueOnce(new Error("Trọng tải thất bại"))
     const wrapper = mountSettings()
     await flushPromises()
     expect(wrapper.get('[data-test="create"]').attributes('disabled')).toBeDefined()
-    expect(wrapper.get('[role="alert"]').text()).toBe('加载失败')
+    expect(wrapper.get('[role="alert"]').text()).toBe("Trọng tải thất bại")
   })
 
   it('分组模型权限独立勾选并保留所选分组，不隐式授予账户或全站权限', async () => {
     mocks.list.mockResolvedValueOnce({ items: [], permissions: [
-      { id: 'accounts.models.write', label: '账户模型', scope: 'account', category: '账户' },
-      { id: 'groups.models.read', label: '读取分组模型', scope: 'group', category: '分组模型' },
-      { id: 'groups.models.write', label: '编辑分组模型', scope: 'group', category: '分组模型' }
+      { id: 'accounts.models.write', label: '账户模型', scope: 'account', category: "Tài khoản" },
+      { id: 'groups.models.read', label: '读取分组模型', scope: 'group', category: "Mô hình nhóm" },
+      { id: 'groups.models.write', label: '编辑分组模型', scope: 'group', category: "Mô hình nhóm" }
     ] })
     mocks.create.mockResolvedValue({ key: 'once-secret', item: { id: '1' } })
     const wrapper = mountSettings()
@@ -42,7 +43,7 @@ describe('管理员受限密钥配置', () => {
     await wrapper.get('[data-test="create"]').trigger('click')
     await wrapper.get('[data-test="name"]').setValue('分组模型工具')
     await wrapper.get('[data-test="groups-0"]').setValue(['7'])
-    expect(wrapper.text()).toContain('分组模型白名单会限制分组可调用的模型')
+    expect(wrapper.text()).toContain(vietnamese.modelAllowlistHint)
     await wrapper.get('input[value="groups.models.read"]').setValue(true)
     await wrapper.get('input[value="groups.models.write"]').setValue(true)
     await wrapper.get('[data-test="save"]').trigger('click')
@@ -89,34 +90,34 @@ describe('管理员受限密钥配置', () => {
   it('停用失败保持原状态，成功后更新状态；轮换及撤销均等待服务器确认', async () => {
     const item = { id: 'key-1', name: '自动化', description: '', enabled: true, key_prefix: 'adm_sc_1', expires_at: null, allowed_ips: [], policy: { rules: [], global_permissions: [] }, revoked_at: null }
     mocks.list.mockResolvedValueOnce({ items: [item], permissions: [] })
-    mocks.update.mockRejectedValueOnce(new Error('更新失败'))
+    mocks.update.mockRejectedValueOnce(new Error("Lỗi cập nhật"))
     const wrapper = mountSettings()
     await flushPromises()
-    expect(wrapper.findAll('button').some(button => button.text() === '删除记录')).toBe(false)
+    expect(wrapper.findAll('button').some(button => button.text() === vietnamese.deleteRecord)).toBe(false)
     const click = async (text: string) => {
       await wrapper.findAll('button').find(button => button.text() === text)!.trigger('click')
       await flushPromises()
     }
-    await click('停用')
-    expect(wrapper.text()).toContain('已启用')
-    expect(wrapper.text()).toContain('更新失败')
+    await click(vietnamese.disable)
+    expect(wrapper.text()).toContain("Đã bật")
+    expect(wrapper.text()).toContain("Lỗi cập nhật")
     mocks.update.mockResolvedValueOnce({ ...item, enabled: false })
-    await click('停用')
-    expect(wrapper.text()).toContain('已停用')
+    await click(vietnamese.disable)
+    expect(wrapper.text()).toContain("Đã tắt")
     vi.spyOn(window, 'confirm').mockReturnValue(true)
     mocks.rotate.mockResolvedValueOnce({ item: { ...item, enabled: false }, key: 'rotated-once' })
-    await click('轮换')
+    await click(vietnamese.rotate)
     expect(mocks.rotate).toHaveBeenCalledWith('key-1')
     expect(wrapper.text()).toContain('rotated-once')
     mocks.revoke.mockRejectedValueOnce(new Error('撤销失败'))
-    await click('永久撤销')
+    await click(vietnamese.revoke)
     expect(wrapper.text()).toContain('自动化')
     expect(wrapper.text()).toContain('撤销失败')
     mocks.revoke.mockResolvedValueOnce({ message: 'ok' })
-    await click('永久撤销')
+    await click(vietnamese.revoke)
     expect(wrapper.text()).toContain('adm_sc_1')
-    expect(wrapper.text()).toContain('已撤销')
-    expect(wrapper.findAll('button').some(button => button.text() === '删除记录')).toBe(true)
+    expect(wrapper.text()).toContain(vietnamese.statusRevoked)
+    expect(wrapper.findAll('button').some(button => button.text() === vietnamese.deleteRecord)).toBe(true)
     expect(mocks.stepUp).toHaveBeenCalledTimes(5)
     vi.restoreAllMocks()
   })
@@ -126,13 +127,13 @@ describe('管理员受限密钥配置', () => {
     mocks.list.mockResolvedValueOnce({ items: [item], permissions: [] })
     const wrapper = mountSettings()
     await flushPromises()
-    const remove = () => wrapper.findAll('button').find(button => button.text() === '删除记录')!
+    const remove = () => wrapper.findAll('button').find(button => button.text() === vietnamese.deleteRecord)!
     expect(remove()).toBeDefined()
-    expect(wrapper.findAll('button').some(button => button.text() === '永久撤销')).toBe(false)
+    expect(wrapper.findAll('button').some(button => button.text() === vietnamese.revoke)).toBe(false)
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
     try {
       await remove().trigger('click')
-      expect(confirm).toHaveBeenCalledWith(expect.stringContaining('删除只是从列表移除，历史操作记录仍会继续保留'))
+      expect(confirm).toHaveBeenCalledWith(expect.stringContaining('Lịch sử thao tác vẫn được lưu.'))
       expect(mocks.deleteRecord).not.toHaveBeenCalled()
       expect(wrapper.text()).toContain('revoked-prefix')
 
@@ -153,7 +154,7 @@ describe('管理员受限密钥配置', () => {
       expect(mocks.deleteRecord).toHaveBeenLastCalledWith(item.id)
       expect(mocks.stepUp).toHaveBeenCalledTimes(2)
       expect(wrapper.text()).not.toContain('revoked-prefix')
-      expect(wrapper.text()).toContain('历史操作记录仍会继续保留')
+      expect(wrapper.text()).toContain('Lịch sử thao tác vẫn được lưu.')
     } finally {
       confirm.mockRestore()
       wrapper.unmount()
@@ -171,9 +172,9 @@ describe('管理员受限密钥配置', () => {
     const wrapper = mountSettings()
     await flushPromises()
     expect(wrapper.text()).toContain('测试分组')
-    expect(wrapper.text()).toContain('全站权限：0 项')
-    expect(wrapper.text()).toContain('按操作和资源范围授权；未勾选操作不生效')
-    await wrapper.findAll('button').find(button => button.text() === '编辑权限')!.trigger('click')
+    expect(wrapper.text()).toContain("Quyền toàn hệ thống: 0")
+    expect(wrapper.text()).toContain(vietnamese.authorizationHint)
+    await wrapper.findAll('button').find(button => button.text() === vietnamese.editPermissions)!.trigger('click')
     await wrapper.get('[data-test="name"]').setValue('新名称')
     expect(wrapper.text()).not.toContain('kiro')
     await wrapper.get('[data-test="save"]').trigger('click')
@@ -199,7 +200,7 @@ describe('管理员受限密钥配置', () => {
     mocks.update.mockResolvedValueOnce(item)
     const wrapper = mountSettings()
     await flushPromises()
-    await wrapper.findAll('button').find(button => button.text() === '编辑权限')!.trigger('click')
+    await wrapper.findAll('button').find(button => button.text() === vietnamese.editPermissions)!.trigger('click')
     await wrapper.get('[data-test="name"]').setValue('新名称')
     await wrapper.get('[data-test="save"]').trigger('click')
     await flushPromises()
@@ -212,12 +213,12 @@ describe('管理员受限密钥配置', () => {
     mocks.list.mockResolvedValueOnce({ items: [item], permissions: [] })
     const wrapper = mountSettings()
     await flushPromises()
-    const edit = async () => { await wrapper.findAll('button').find(button => button.text() === '编辑权限')!.trigger('click') }
+    const edit = async () => { await wrapper.findAll('button').find(button => button.text() === vietnamese.editPermissions)!.trigger('click') }
     const save = async () => { await wrapper.get('[data-test="save"]').trigger('click'); await flushPromises() }
     await edit()
     const local = '2099-02-03T04:05'
     await wrapper.get('input[type="datetime-local"]').setValue(local)
-    mocks.update.mockRejectedValueOnce(new Error('重试'))
+    mocks.update.mockRejectedValueOnce(new Error("Thử lại"))
     await save()
     const expected = new Date(local).toISOString()
     expect(mocks.update).toHaveBeenLastCalledWith(item.id, expect.objectContaining({ expires_at: expected }))
@@ -254,22 +255,22 @@ describe('全权兼容模式', () => {
     await wrapper.get('[data-test="full-access-cancel"]').trigger('click')
     expect(toggle.element.checked).toBe(false)
     await toggle.setValue(true)
-    await wrapper.get('[data-test="full-access-phrase"]').setValue('开启全权访问')
+    await wrapper.get('[data-test="full-access-phrase"]').setValue(vietnamese.fullAccessPhrase)
     await wrapper.get('[data-test="full-access-confirm"]').trigger('click')
-    expect(wrapper.text()).toContain('资源规则已暂停')
+    expect(wrapper.text()).toContain(vietnamese.rulesSuspended)
     await wrapper.get('[data-test="save"]').trigger('click')
     await flushPromises()
     expect(mocks.create.mock.calls[0]![0]).toMatchObject({ policy: { full_access: true }, confirm_full_access: true })
   })
 
   it('关闭后保留原规则，并清除确认状态', async () => {
-    const item = { id: 'key-1', name: '兼容', enabled: true, allowed_ips: [], policy: { full_access: true, rules: [{ permissions: ['accounts.read'], group_ids: [7], account_types: ['oauth'], platforms: ['openai'] }], global_permissions: [] } }
+    const item = { id: 'key-1', name: "Tương thích", enabled: true, allowed_ips: [], policy: { full_access: true, rules: [{ permissions: ['accounts.read'], group_ids: [7], account_types: ['oauth'], platforms: ['openai'] }], global_permissions: [] } }
     mocks.list.mockResolvedValueOnce({ items: [item], permissions: [] })
     mocks.update.mockResolvedValueOnce(item)
     const wrapper = mountSettings()
     await flushPromises()
-    expect(wrapper.text()).toContain('全权访问')
-    await wrapper.findAll('button').find(b => b.text() === '编辑权限')!.trigger('click')
+    expect(wrapper.text()).toContain('Toàn quyền truy cập')
+    await wrapper.findAll('button').find(b => b.text() === vietnamese.editPermissions)!.trigger('click')
     const toggle = wrapper.get<HTMLInputElement>('[data-test="full-access"]')
     expect(toggle.element.checked).toBe(true)
     await toggle.setValue(false)
@@ -305,7 +306,7 @@ describe('全权确认失败与重复开启', () => {
     await flushPromises()
     await wrapper.get('[data-test="create"]').trigger('click')
     await wrapper.get('[data-test="full-access"]').setValue(true)
-    await wrapper.get('[data-test="full-access-phrase"]').setValue('开启全权访问')
+    await wrapper.get('[data-test="full-access-phrase"]').setValue(vietnamese.fullAccessPhrase)
     await wrapper.get('[data-test="full-access-confirm"]').trigger('click')
     expect(wrapper.get('input[value="accounts.read"]').element.closest('fieldset[disabled]')).not.toBeNull()
     await wrapper.get('[data-test="full-access"]').setValue(false)

@@ -10,12 +10,12 @@ import (
 
 func requireAdminKeyJWT(c *gin.Context) bool {
 	if c.GetString("auth_method") != service.AuditAuthMethodJWT {
-		response.Error(c, 403, "仅管理员 JWT 会话可管理密钥")
+		response.Error(c, 403, "An administrator session is required to manage keys")
 		return false
 	}
 	role, ok := middleware.GetUserRoleFromContext(c)
 	if !ok || role != "admin" {
-		response.Error(c, 403, "需要管理员权限")
+		response.Error(c, 403, "Administrator access is required")
 		return false
 	}
 	return true
@@ -37,12 +37,12 @@ func (h *SettingHandler) CreateScopedAdminKey(c *gin.Context) {
 	}
 	var in service.ScopedAdminKeyInput
 	if e := c.ShouldBindJSON(&in); e != nil {
-		response.Error(c, 400, "请求格式无效")
+		response.Error(c, 400, "Invalid request format")
 		return
 	}
 	subject, ok := middleware.GetAuthSubjectFromContext(c)
 	if !ok {
-		response.Error(c, 403, "需要管理员身份")
+		response.Error(c, 403, "Administrator identity is required")
 		return
 	}
 	key, item, e := h.settingService.CreateScopedAdminKey(c.Request.Context(), in, subject.UserID)
@@ -59,7 +59,7 @@ func (h *SettingHandler) UpdateScopedAdminKey(c *gin.Context) {
 	}
 	var in service.ScopedAdminKeyInput
 	if e := c.ShouldBindJSON(&in); e != nil {
-		response.Error(c, 400, "请求格式无效")
+		response.Error(c, 400, "Invalid request format")
 		return
 	}
 	item, e := h.settingService.UpdateScopedAdminKey(c.Request.Context(), c.Param("id"), in)

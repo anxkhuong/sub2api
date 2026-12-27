@@ -5,9 +5,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createI18n } from 'vue-i18n'
 import AdminAccessKeysSettings from '../AdminAccessKeysSettings.vue'
 import en from '@/i18n/locales/en'
-import zh from '@/i18n/locales/zh'
+import vietnamese from '@/i18n/locales/vi'
 import enKeys from '@/i18n/locales/en/adminAccessKeys'
-import zhKeys from '@/i18n/locales/zh/adminAccessKeys'
+import vietnameseKeys from '@/i18n/locales/vi/adminAccessKeys'
 
 const catalogSource = readFileSync(resolve(process.cwd(), '../backend/internal/pkg/adminaccess/catalog.go'), 'utf8')
 const catalog = [...catalogSource.matchAll(/Permission\{"([^"]+)", "([^"]+)", "([^"]+)", "([^"]+)"\}/g)].map(([, id, label, category, scope]) => ({ id, label, category, scope }))
@@ -23,8 +23,8 @@ beforeEach(() => {
   mocks.list.mockResolvedValue({ items: [], permissions: [...catalog, { id: 'future.feature', label: '后端新增权限', category: '后端新增分类', scope: 'global' }, { id: 'payment.mark.paid', label: '不可误认成人工确认到账', category: '未知分类', scope: 'global' }] })
   mocks.create.mockResolvedValue({ key: 'secret', item: { id: 'created', name: 'Example key' } })
 })
-function setup(locale: 'en' | 'zh' = 'en') {
-  const i18n = createI18n({ legacy: false, locale, fallbackLocale: 'en', messages: { en, zh } })
+function setup(locale: 'en' | 'vi' = 'en') {
+  const i18n = createI18n({ legacy: false, locale, fallbackLocale: 'en', messages: { en, vi: vietnamese } })
   const wrapper = mount(AdminAccessKeysSettings, { global: { plugins: [i18n], stubs: { teleport: true } } })
   wrappers.push(wrapper)
   return { wrapper, i18n }
@@ -35,7 +35,7 @@ describe('管理员密钥英文体验', () => {
     expect(catalog.length).toBeGreaterThan(50)
     expect(new Set(catalog.map(permission => permission.id)).size).toBe(catalog.length)
     const expectedKeys = catalog.map(permission => permission.id.replaceAll('_', '_u').replaceAll('.', '_d')).sort()
-    for (const messages of [enKeys, zhKeys]) {
+    for (const messages of [enKeys, vietnameseKeys]) {
       expect(Object.keys(messages.permissions).sort()).toEqual(expectedKeys)
       for (const { label, category } of Object.values(messages.permissions)) {
         expect(label.trim()).not.toBe('')
@@ -43,22 +43,23 @@ describe('管理员密钥英文体验', () => {
       }
     }
     expect(en.adminAccessKeys).toEqual(enKeys)
-    expect(zh.adminAccessKeys).toEqual(zhKeys)
+    expect(vietnamese.adminAccessKeys).toEqual(vietnameseKeys)
     for (const permission of catalog) {
-      const key = permission.id.replaceAll('_', '_u').replaceAll('.', '_d') as keyof typeof zhKeys.permissions
-      expect(zhKeys.permissions[key]).toEqual({ label: permission.label, category: permission.category })
+      const key = permission.id.replaceAll('_', '_u').replaceAll('.', '_d') as keyof typeof vietnameseKeys.permissions
+      expect(vietnameseKeys.permissions[key].label).not.toMatch(/\p{Script=Han}/u)
+      expect(vietnameseKeys.permissions[key].category).not.toMatch(/\p{Script=Han}/u)
       expect(enKeys.permissions[key].label).not.toMatch(/[\u3400-\u9fff]/u)
       expect(enKeys.permissions[key].category).not.toMatch(/[\u3400-\u9fff]/u)
     }
   })
 
   it('切换语言清除待确认文字和本次扩权，必须使用当前语言重新确认', async () => {
-    const { wrapper, i18n } = setup('zh')
+    const { wrapper, i18n } = setup('vi')
     await flushPromises()
     await wrapper.get('[data-test="create"]').trigger('click')
     await wrapper.get('[data-test="name"]').setValue('Example key')
     await wrapper.get('[data-test="full-access"]').setValue(true)
-    await wrapper.get('[data-test="full-access-phrase"]').setValue('开启全权访问')
+    await wrapper.get('[data-test="full-access-phrase"]').setValue(vietnameseKeys.fullAccessPhrase)
     i18n.global.locale.value = 'en'
     await flushPromises()
     expect(wrapper.find('[data-test="full-access-phrase"]').exists()).toBe(false)
@@ -69,13 +70,13 @@ describe('管理员密钥英文体验', () => {
     await wrapper.get('[data-test="full-access-phrase"]').setValue('ENABLE FULL ACCESS')
     await wrapper.get('[data-test="full-access-confirm"]').trigger('click')
     expect(wrapper.get<HTMLInputElement>('[data-test="full-access"]').element.checked).toBe(true)
-    i18n.global.locale.value = 'zh'
+    i18n.global.locale.value = 'vi'
     await flushPromises()
     expect(wrapper.get<HTMLInputElement>('[data-test="full-access"]').element.checked).toBe(false)
     await wrapper.get('[data-test="full-access"]').setValue(true)
     await wrapper.get('[data-test="full-access-phrase"]').setValue('ENABLE FULL ACCESS')
     expect(wrapper.get('[data-test="full-access-confirm"]').attributes('disabled')).toBeDefined()
-    await wrapper.get('[data-test="full-access-phrase"]').setValue('开启全权访问')
+    await wrapper.get('[data-test="full-access-phrase"]').setValue(vietnameseKeys.fullAccessPhrase)
     await wrapper.get('[data-test="full-access-confirm"]').trigger('click')
     await wrapper.get('[data-test="save"]').trigger('click')
     await flushPromises()
@@ -84,9 +85,9 @@ describe('管理员密钥英文体验', () => {
 
   it('语言切换保留已有全权权限并翻译列表摘要', async () => {
     mocks.list.mockResolvedValueOnce({ items: [{ id: 'existing', name: 'Existing key', enabled: true, allowed_ips: [], policy: { full_access: true, rules: [{ permissions: ['accounts.read'], group_ids: [7], account_types: ['oauth'], platforms: ['openai'] }], global_permissions: [] } }], permissions: catalog })
-    const { wrapper, i18n } = setup('zh')
+    const { wrapper, i18n } = setup('vi')
     await flushPromises()
-    await wrapper.findAll('button').find(button => button.text() === '编辑权限')!.trigger('click')
+    await wrapper.findAll('button').find(button => button.text() === vietnameseKeys.editPermissions)!.trigger('click')
     i18n.global.locale.value = 'en'
     await flushPromises()
     expect(wrapper.get<HTMLInputElement>('[data-test="full-access"]').element.checked).toBe(true)
@@ -95,7 +96,7 @@ describe('管理员密钥英文体验', () => {
     expect(wrapper.text()).not.toMatch(/[\u3400-\u9fff]/u)
   })
 
-  it('英文环境翻译页面及后端权限目录，未知权限不泄漏中文标签或分类', async () => {
+  it('英文环境翻译页面及后端权限目录，未知权限不泄漏Tiếng Việt标签或分类', async () => {
     const { wrapper } = setup()
     await flushPromises()
     await wrapper.get('[data-test="create"]').trigger('click')
@@ -116,7 +117,7 @@ describe('管理员密钥英文体验', () => {
     await wrapper.get('[data-test="full-access"]').setValue(true)
     expect(wrapper.text()).toContain('ENABLE FULL ACCESS')
     expect(wrapper.text()).not.toMatch(/[\u3400-\u9fff]/u)
-    await wrapper.get('[data-test="full-access-phrase"]').setValue('开启全权访问')
+    await wrapper.get('[data-test="full-access-phrase"]').setValue(vietnameseKeys.fullAccessPhrase)
     expect(wrapper.get('[data-test="full-access-confirm"]').attributes('disabled')).toBeDefined()
     await wrapper.get('[data-test="full-access-phrase"]').setValue('ENABLE FULL ACCESS')
     await wrapper.get('[data-test="full-access-confirm"]').trigger('click')

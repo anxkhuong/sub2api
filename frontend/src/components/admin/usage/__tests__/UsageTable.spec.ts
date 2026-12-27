@@ -17,18 +17,18 @@ import { mount } from '@vue/test-utils'
 import { nextTick } from 'vue'
 
 import en from '@/i18n/locales/en/admin/resources'
-import zh from '@/i18n/locales/zh/admin/resources'
+import vietnamese from '@/i18n/locales/vi/admin/resources'
 import UsageTable from '../UsageTable.vue'
 
-let locale: 'en' | 'zh' = 'en'
-const localizedMessages: Record<'en' | 'zh', Record<string, string>> = {
+let locale: 'en' | 'vi' = 'en'
+const localizedMessages: Record<'en' | 'vi', Record<string, string>> = {
   en: {
     'admin.usage.longContext': en.usage.longContext,
     'admin.usage.longContextPricingTooltip': en.usage.longContextPricingTooltip,
   },
-  zh: {
-    'admin.usage.longContext': zh.usage.longContext,
-    'admin.usage.longContextPricingTooltip': zh.usage.longContextPricingTooltip,
+  vi: {
+    'admin.usage.longContext': vietnamese.usage.longContext,
+    'admin.usage.longContextPricingTooltip': vietnamese.usage.longContextPricingTooltip,
   },
 }
 
@@ -226,7 +226,7 @@ describe('admin UsageTable tooltip', () => {
 
   it.each([
     ['en', 'Long context', 'Long-context pricing was applied. Input and output rates depend on the pricing tier, not a uniform multiplier.'],
-    ['zh', '长上下文', '已应用长上下文计费。输入和输出费率取决于定价档位，并非统一倍率。'],
+    ['vi', "Văn cảnh dài", "Tỉ lệ nhập và đầu ra phụ thuộc vào giá cả, chứ không phải đồng nhất."],
   ] as const)('marks only applied long-context billing with localized text in %s', (language, label, tooltip) => {
     locale = language
     const wrapper = mount(UsageTable, {

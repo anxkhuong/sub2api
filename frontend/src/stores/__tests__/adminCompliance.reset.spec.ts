@@ -9,8 +9,8 @@ vi.mock('@/i18n', () => ({ getLocale: () => 'en' }))
 
 function status(required: boolean, version = 'current'): AdminComplianceStatus {
   return {
-    required, version, document_path_zh: '', document_path_en: '',
-    document_url_zh: '', document_url_en: '', ack_phrase_zh: '测试', ack_phrase_en: 'test'
+    required, version, document_path_en: '',
+    document_url_en: '', ack_phrase_en: 'test'
   }
 }
 

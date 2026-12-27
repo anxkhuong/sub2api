@@ -3,17 +3,17 @@ import { mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import Pagination from '../Pagination.vue'
 import en from '@/i18n/locales/en/dashboard'
-import zh from '@/i18n/locales/zh/dashboard'
+import vietnamese from '@/i18n/locales/vi/dashboard'
 
 describe('Pagination with a lower bound from the server', () => {
   it.each([
-    ['zh', '至少 21 条结果', '第 1 页，至少 2 页', '共 21 条结果', '第 1 / 2 页', '下一页'],
+    ['vi', 'ít nhất 21 kết quả', 'Trang 1 / ít nhất 2', 'trong 21 kết quả', 'Trang 1 / 2', 'Trang tiếp theo'],
     ['en', 'of at least 21 results', 'Page 1 of at least 2', 'of 21 results', 'Page 1 of 2', 'Next']
   ])('distinguishes exact and lookahead totals on mobile and desktop (%s)', async (locale, minimum, pages, exact, exactPages, next) => {
     const wrapper = mount(Pagination, {
       props: { page: 1, pageSize: 20, total: 21, totalIsLowerBound: true, showPageSizeSelector: false },
       global: {
-        plugins: [createI18n({ legacy: false, locale, messages: { en, zh } })],
+        plugins: [createI18n({ legacy: false, locale, messages: { en, vi: vietnamese } })],
         stubs: { Icon: true, Select: true }
       }
     })

@@ -59,12 +59,12 @@ func (h *PluginHandler) Upload(c *gin.Context) {
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxBytes+(1<<20))
 	file, header, err := c.Request.FormFile("plugin")
 	if err != nil {
-		response.BadRequest(c, "请选择有效的 .s2plugin 文件")
+		response.BadRequest(c, "Select a valid .s2plugin file")
 		return
 	}
 	defer func() { _ = file.Close() }()
 	if !strings.HasSuffix(strings.ToLower(header.Filename), ".s2plugin") {
-		response.BadRequest(c, "插件包扩展名必须是 .s2plugin")
+		response.BadRequest(c, "The plugin package extension must be .s2plugin")
 		return
 	}
 	var installedBy *int64
@@ -92,7 +92,7 @@ func (h *PluginHandler) Enable(c *gin.Context) {
 	}
 	request := pluginEnableRequest{RolloutPercent: 100}
 	if err := c.ShouldBindJSON(&request); err != nil {
-		response.BadRequest(c, "启用参数无效")
+		response.BadRequest(c, "Invalid enable parameter")
 		return
 	}
 	plugin, err := h.manager.Enable(c.Request.Context(), id, request.AcceptUntested, request.RolloutPercent)
@@ -150,16 +150,16 @@ func (h *PluginHandler) SaveConfig(c *gin.Context) {
 	decoder.UseNumber()
 	var value any
 	if err := decoder.Decode(&value); err != nil {
-		response.BadRequest(c, "插件配置必须是有效 JSON")
+		response.BadRequest(c, "Plugin configuration must be valid JSON")
 		return
 	}
 	if err := decoder.Decode(&struct{}{}); err != io.EOF {
-		response.BadRequest(c, "插件配置只能包含一个 JSON 值")
+		response.BadRequest(c, "Plugin configuration must contain one JSON value")
 		return
 	}
 	raw, err := json.Marshal(value)
 	if err != nil {
-		response.BadRequest(c, "插件配置无法序列化")
+		response.BadRequest(c, "Plugin configuration cannot be serialized")
 		return
 	}
 	saved, err := h.manager.SaveConfig(c.Request.Context(), id, raw)
@@ -211,7 +211,7 @@ func (h *PluginHandler) CreateUISession(c *gin.Context) {
 	}
 	bridgeToken, err := randomPluginToken()
 	if err != nil {
-		response.InternalError(c, "创建插件 UI Bridge 失败")
+		response.InternalError(c, "Failed to create the plugin UI bridge")
 		return
 	}
 	response.Success(c, gin.H{
@@ -258,7 +258,7 @@ func (h *PluginHandler) ServeUIAsset(c *gin.Context) {
 func pluginIDParam(c *gin.Context) (int64, bool) {
 	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
 	if err != nil || id <= 0 {
-		response.BadRequest(c, "插件 ID 无效")
+		response.BadRequest(c, "Invalid plugin ID")
 		return 0, false
 	}
 	return id, true

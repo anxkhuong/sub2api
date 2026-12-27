@@ -10,7 +10,7 @@ import { describe, expect, it } from 'vitest'
  */
 describe('ChannelsView web_search_emulation platform whitelist', () => {
   const source = readFileSync(resolve('src/views/admin/ChannelsView.vue'), 'utf8')
-  const zh = readFileSync(resolve('src/i18n/locales/zh/admin/channels.ts'), 'utf8')
+  const vietnamese = readFileSync(resolve('src/i18n/locales/vi/admin/channels.ts'), 'utf8')
   const en = readFileSync(resolve('src/i18n/locales/en/admin/channels.ts'), 'utf8')
 
   it('declares the whitelist aligned with the backend platform whitelist', () => {
@@ -33,9 +33,9 @@ describe('ChannelsView web_search_emulation platform whitelist', () => {
   })
 
   it('i18n hint no longer hardcodes Anthropic as the only platform', () => {
-    expect(zh).not.toContain('所有 Anthropic 分组的账号将自动拦截')
+    expect(vietnamese).not.toContain('所有 Anthropic 分组的账号将自动拦截')
     expect(en).not.toContain("Anthropic groups will intercept")
-    expect(zh).toContain('webSearchEmulationHint')
+    expect(vietnamese).toContain('webSearchEmulationHint')
     expect(en).toContain('webSearchEmulationHint')
   })
 })

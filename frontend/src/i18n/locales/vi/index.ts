@@ -1,3 +1,5 @@
+// Vietnamese messages were drafted offline using the Argos Translate English–Vietnamese
+// package derived from OPUS-MT by Jörg Tiedemann and Santhosh Thottingal (CC BY 4.0).
 import adminAccessKeys from './adminAccessKeys'
 import mcp from './mcp'
 import landing from './landing'

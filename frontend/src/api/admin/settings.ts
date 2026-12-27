@@ -161,13 +161,13 @@ export type WeChatConnectMode = "open" | "mp" | "mobile";
 
 export interface PaymentVisibleMethodSourceOption {
   value: PaymentVisibleMethodSource;
-  labelZh: string;
+  labelVi: string;
   labelEn: string;
 }
 
 export interface WeChatConnectModeOption {
   value: WeChatConnectMode;
-  labelZh: string;
+  labelVi: string;
   labelEn: string;
 }
 
@@ -187,28 +187,28 @@ const PAYMENT_VISIBLE_METHOD_SOURCE_OPTIONS: Record<
   PaymentVisibleMethodSourceOption[]
 > = {
   alipay: [
-    { value: "", labelZh: "未配置", labelEn: "Not configured" },
+    { value: "", labelVi: "Chưa cấu hình", labelEn: "Not configured" },
     {
       value: "official_alipay",
-      labelZh: "支付宝官方",
+      labelVi: "Alipay chính thức",
       labelEn: "Official Alipay",
     },
     {
       value: "easypay_alipay",
-      labelZh: "易支付支付宝",
+      labelVi: "Alipay qua EasyPay",
       labelEn: "EasyPay Alipay",
     },
   ],
   wxpay: [
-    { value: "", labelZh: "未配置", labelEn: "Not configured" },
+    { value: "", labelVi: "Chưa cấu hình", labelEn: "Not configured" },
     {
       value: "official_wxpay",
-      labelZh: "微信官方",
+      labelVi: "WeChat Pay chính thức",
       labelEn: "Official WeChat Pay",
     },
     {
       value: "easypay_wxpay",
-      labelZh: "易支付微信",
+      labelVi: "WeChat Pay qua EasyPay",
       labelEn: "EasyPay WeChat Pay",
     },
   ],
@@ -236,15 +236,15 @@ const PAYMENT_VISIBLE_METHOD_SOURCE_ALIASES: Record<
   },
 };
 const WECHAT_CONNECT_MODE_OPTIONS: WeChatConnectModeOption[] = [
-  { value: "open", labelZh: "PC 应用", labelEn: "PC App" },
+  { value: "open", labelVi: "Ứng dụng máy tính", labelEn: "PC App" },
   {
     value: "mp",
-    labelZh: "公众号",
+    labelVi: "Tài khoản chính thức",
     labelEn: "Official Account",
   },
   {
     value: "mobile",
-    labelZh: "移动应用",
+    labelVi: "Ứng dụng di động",
     labelEn: "Mobile App",
   },
 ];

@@ -40,7 +40,7 @@ func (h *SettingHandler) RegenerateAdminAPIKey(c *gin.Context) {
 		return
 	}
 	if !exists {
-		response.Error(c, 403, "旧版密钥已停止新建，请创建权限管理密钥")
+		response.Error(c, 403, "Legacy keys can no longer be created. Create a scoped administrator key instead.")
 		return
 	}
 	key, err := h.settingService.GenerateAdminAPIKey(c.Request.Context())

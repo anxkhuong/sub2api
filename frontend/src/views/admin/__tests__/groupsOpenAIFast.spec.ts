@@ -5,7 +5,7 @@ import {
   supportsGroupOpenAIFast,
 } from "../groupsOpenAIFast";
 import en from "@/i18n/locales/en/admin/overview";
-import zh from "@/i18n/locales/zh/admin/overview";
+import vietnamese from "@/i18n/locales/vi/admin/overview";
 
 describe("groupsOpenAIFast", () => {
   it("supports OpenAI and composite groups", () => {
@@ -22,7 +22,7 @@ describe("groupsOpenAIFast", () => {
   });
 
   it("provides localized Ultra Fast switch labels naming the supported models", () => {
-    for (const locale of [zh, en]) {
+    for (const locale of [vietnamese, en]) {
       expect(locale.groups.openaiFast).toMatchObject({
         forceUltrafast: expect.stringContaining("ultrafast"),
         ultrafastHint: expect.stringContaining("service_tier=ultrafast"),
@@ -33,7 +33,7 @@ describe("groupsOpenAIFast", () => {
   });
 
   it("provides localized switch labels", () => {
-    expect(zh.groups.openaiFast).toMatchObject({
+    expect(vietnamese.groups.openaiFast).toMatchObject({
       title: expect.any(String),
       force: expect.any(String),
       hint: expect.stringContaining("service_tier=priority"),

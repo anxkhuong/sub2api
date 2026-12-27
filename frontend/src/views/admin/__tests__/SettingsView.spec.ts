@@ -4,8 +4,8 @@ import { flushPromises, mount } from "@vue/test-utils";
 
 import enCommon from "@/i18n/locales/en/common";
 import enSettings from "@/i18n/locales/en/admin/settings";
-import zhCommon from "@/i18n/locales/zh/common";
-import zhSettings from "@/i18n/locales/zh/admin/settings";
+import vietnameseCommon from "@/i18n/locales/vi/common";
+import vietnameseSettings from "@/i18n/locales/vi/admin/settings";
 import TotpStepUpDialog from "@/components/auth/TotpStepUpDialog.vue";
 import SettingsView from "../SettingsView.vue";
 
@@ -80,7 +80,7 @@ const {
   showSuccess: vi.fn(),
 }));
 
-const localeRef = vi.hoisted(() => ({ value: "zh-CN" }));
+const localeRef = vi.hoisted(() => ({ value: "vi-VN" }));
 
 vi.mock("@/api", () => ({
   adminAPI: {
@@ -150,107 +150,108 @@ vi.mock("@/utils/apiError", () => ({
 vi.mock("vue-i18n", async () => {
   const actual = await vi.importActual<typeof import("vue-i18n")>("vue-i18n");
   const translations: Record<string, string> = {
-    "admin.settings.wechatConnect.title": "微信登录",
-    "admin.settings.wechatConnect.description": "用于微信开放平台或公众号/小程序的第三方登录配置。",
-    "admin.settings.wechatConnect.enabledLabel": "启用微信登录",
-    "admin.settings.wechatConnect.enabledHint": "开启后可使用微信第三方登录回调与授权配置。",
+    "admin.settings.security.passkeyNotConfigured": "Cấu hình webauthn.enabled, webauthn.rp_id và webauthn.rp_origins với origin HTTPS hợp lệ, sau đó khởi động lại dịch vụ.",
+    "admin.settings.wechatConnect.title": "Name",
+    "admin.settings.wechatConnect.description": "Cấu hình đăng nhập bên thứ ba cho WeChat openform hoặc chính thức tài khoản / Mini Chương trình.",
+    "admin.settings.wechatConnect.enabledLabel": "Bật kết nối WeChat",
+    "admin.settings.wechatConnect.enabledHint": "Bật tùy chọn này để cấu hình chúng tôiChat OAuthbacks và cho phép.",
     "admin.settings.wechatConnect.appIdLabel": "AppID",
-    "admin.settings.wechatConnect.appIdPlaceholder": "微信开放平台 AppID",
+    "admin.settings.wechatConnect.appIdPlaceholder": "ID của chúng tôiChat app",
     "admin.settings.wechatConnect.appSecretLabel": "AppSecret",
-    "admin.settings.wechatConnect.appSecretConfiguredPlaceholder": "密钥已配置，留空以保留当前值。",
-    "admin.settings.wechatConnect.appSecretPlaceholder": "微信开放平台 AppSecret",
-    "admin.settings.wechatConnect.appSecretConfiguredHint": "密钥已配置，留空以保留当前值。",
-    "admin.settings.wechatConnect.appSecretHint": "填写后会覆盖当前微信密钥。",
-    "admin.settings.wechatConnect.modeLabel": "模式",
-    "admin.settings.wechatConnect.openModeLabel": "非微信环境使用开放平台",
-    "admin.settings.wechatConnect.openModeHint": "浏览器不在微信内时，自动走开放平台扫码授权。",
-    "admin.settings.wechatConnect.mpModeLabel": "微信环境使用公众号",
-    "admin.settings.wechatConnect.mpModeHint": "浏览器在微信内时，自动走公众号授权。",
-    "admin.settings.wechatConnect.redirectUrlLabel": "回调地址",
+    "admin.settings.wechatConnect.appSecretConfiguredPlaceholder": "Khoá bí mật được cấu hình. Còn lại rỗng để giữ giá trị hiện thời.",
+    "admin.settings.wechatConnect.appSecretPlaceholder": "Chúng tôiChat app Secret",
+    "admin.settings.wechatConnect.appSecretConfiguredHint": "Khoá bí mật được cấu hình. Còn lại rỗng để giữ giá trị hiện thời.",
+    "admin.settings.wechatConnect.appSecretHint": "Nhập một bí mật mới để thay thế chức năng WeChat hiện thời.",
+    "admin.settings.wechatConnect.modeLabel": "Phương thức",
+    "admin.settings.wechatConnect.openModeLabel": "Dùng phần mở ngoài WeChat",
+    "admin.settings.wechatConnect.openModeHint": "Dùng lệnh Openform QR bên ngoài trình duyệt WeChat.",
+    "admin.settings.wechatConnect.mpModeLabel": "Dùng MP bên trong WeChat",
+    "admin.settings.wechatConnect.mpModeHint": "Dùng quyền chính thức của tài khoản bên trong trình duyệt WeChat.",
+    "admin.settings.wechatConnect.redirectUrlLabel": "Địa chỉ Mạng chuyển tiếp",
     "admin.settings.wechatConnect.redirectUrlPlaceholder": "https://your-site.com/api/v1/auth/oauth/wechat/callback",
-    "admin.settings.wechatConnect.generateAndCopy": "使用当前站点生成并复制",
-    "admin.settings.wechatConnect.redirectUrlSetAndCopied": "已使用当前站点生成回调地址并复制到剪贴板",
-    "admin.settings.wechatConnect.frontendRedirectUrlLabel": "前端回调地址",
+    "admin.settings.wechatConnect.generateAndCopy": "Tạo & bản sao (nơi Mạng hiện thời)",
+    "admin.settings.wechatConnect.redirectUrlSetAndCopied": "Chuyển đổi URL đã tạo ra và sao chép vào bảng nháp",
+    "admin.settings.wechatConnect.frontendRedirectUrlLabel": "Giao diện người dùng",
     "admin.settings.wechatConnect.frontendRedirectUrlPlaceholder": "/auth/wechat/callback",
-    "admin.settings.wechatConnect.frontendRedirectUrlHint": "通常用于前端路由回调地址，需与后端配置保持一致。",
-    "admin.settings.authSourceDefaults.title": "认证来源默认值",
-    "admin.settings.authSourceDefaults.description": "按注册来源配置新用户默认余额、并发、订阅与授权策略。",
-    "admin.settings.authSourceDefaults.requireEmailLabel": "第三方注册强制补充邮箱",
-    "admin.settings.authSourceDefaults.requireEmailHint": "启用后，Linux DO、OIDC、微信注册缺少邮箱时必须先补充邮箱地址。",
-    "admin.settings.authSourceDefaults.enabledHint": "以下默认值会在该来源注册新用户时发放；首次绑定时授权仅作用于已有账号绑定该来源。",
-    "admin.settings.authSourceDefaults.sources.email.title": "邮箱注册",
-    "admin.settings.authSourceDefaults.sources.email.description": "适用于邮箱密码注册的新用户默认配额。",
-    "admin.settings.authSourceDefaults.sources.linuxdo.title": "Linux DO 登录",
-    "admin.settings.authSourceDefaults.sources.linuxdo.description": "适用于 Linux DO 第三方注册的新用户默认配额。",
-    "admin.settings.authSourceDefaults.sources.oidc.title": "OIDC 登录",
-    "admin.settings.authSourceDefaults.sources.oidc.description": "适用于 OIDC 第三方注册的新用户默认配额。",
-    "admin.settings.authSourceDefaults.sources.wechat.title": "微信登录",
-    "admin.settings.authSourceDefaults.sources.wechat.description": "适用于微信第三方注册的新用户默认配额。",
-    "admin.settings.authSourceDefaults.grantOnFirstBindLabel": "首次绑定时授权",
-    "admin.settings.authSourceDefaults.grantOnFirstBindHint": "已有账号首次绑定该来源时发放默认权益。",
-    "admin.settings.authSourceDefaults.defaultSubscriptionsLabel": "默认订阅",
-    "admin.settings.authSourceDefaults.defaultSubscriptionsHint": "仅对当前认证来源生效，未配置时不追加来源专属订阅。",
-    "admin.settings.authSourceDefaults.noSourceSubscriptions": "当前来源未配置专属默认订阅。",
-    "admin.settings.paymentVisibleMethods.methodLabel": "{title} 可见方式",
-    "admin.settings.paymentVisibleMethods.methodHint": "控制前台结算页是否展示该方式，以及展示时使用的来源键。",
-    "admin.settings.paymentVisibleMethods.sourceLabel": "支付来源",
-    "admin.settings.paymentVisibleMethods.sourceHint": "启用后必须明确选择一个来源；未配置状态不会对外展示该支付方式。",
-    "admin.settings.paymentVisibleMethods.sourceRequiredError": "{title} 已启用，请先选择支付来源。",
+    "admin.settings.wechatConnect.frontendRedirectUrlHint": "Thông thường, các đường dẫn gọi ngược giao diện điều khiển; giữ nó liên kết với hậu phương.",
+    "admin.settings.authSourceDefaults.title": "Mặc định nguồn Ath",
+    "admin.settings.authSourceDefaults.description": "Cấu hình số dư mã nguồn cho phép, hợp tác, đặt mua dài hạn, và các quy định cấp vốn.",
+    "admin.settings.authSourceDefaults.requireEmailLabel": "Yêu cầu thư điện tử khi đăng nhập bên thứ ba",
+    "admin.settings.authSourceDefaults.requireEmailHint": "Nếu được chọn, Linux DO, OIDC và WeChatSet (các chương trình) phải cung cấp email trước khi tạo ra tài khoản.",
+    "admin.settings.authSourceDefaults.enabledHint": "Những mặc định này áp dụng khi người dùng mới đăng ký thông qua nguồn này. Cho phép khi người dùng đã có kết nối nguồn này.",
+    "admin.settings.authSourceDefaults.sources.email.title": "Đăng ký thư điện tử",
+    "admin.settings.authSourceDefaults.sources.email.description": "Chỉ tiêu mặc định cho phép gửi email qua đường dây.",
+    "admin.settings.authSourceDefaults.sources.linuxdo.title": "Linux DO đăng ký",
+    "admin.settings.authSourceDefaults.sources.linuxdo.description": "Chỉ tiêu mặc định cho Linux Do đăng ký.",
+    "admin.settings.authSourceDefaults.sources.oidc.title": "Đăng nhập OIDC",
+    "admin.settings.authSourceDefaults.sources.oidc.description": "Chỉ tiêu mặc định cho phép nhập khẩu OIDC.",
+    "admin.settings.authSourceDefaults.sources.wechat.title": "Name",
+    "admin.settings.authSourceDefaults.sources.wechat.description": "Chỉ tiêu mặc định cho phép chúng tôi đăng ký.",
+    "admin.settings.authSourceDefaults.grantOnFirstBindLabel": "Ban cho họ mối ràng buộc đầu tiên.",
+    "admin.settings.authSourceDefaults.grantOnFirstBindHint": "Cho phép quyền lợi mặc định khi một người dùng đã có trước tiên kết nối nguồn này.",
+    "admin.settings.authSourceDefaults.defaultSubscriptionsLabel": "Dài hạn mặc định",
+    "admin.settings.authSourceDefaults.defaultSubscriptionsHint": "Chỉ áp dụng cho nguồn thô này. Bỏ trống để bỏ qua các khoản đăng ký đặc trưng từ nguồn.",
+    "admin.settings.authSourceDefaults.noSourceSubscriptions": "Chưa cấu hình tùy chọn đặc trưng cho nguồn.",
+    "admin.settings.paymentVisibleMethods.methodLabel": "{title} phương pháp hiển thị",
+    "admin.settings.paymentVisibleMethods.methodHint": "Kiểm soát xem kiểm tra có cho thấy phương pháp này và chìa khóa nó tiết lộ.",
+    "admin.settings.paymentVisibleMethods.sourceLabel": "Nguồn chi trả",
+    "admin.settings.paymentVisibleMethods.sourceHint": "Hãy chọn một nguồn rõ ràng trước khi bật phương pháp này. Chưa phơi bày phương pháp cấu hình.",
+    "admin.settings.paymentVisibleMethods.sourceRequiredError": "Chọn một nguồn thanh toán trước khi bật {title}.",
     "admin.settings.payment.configGuide": "查看支付配置说明",
     "admin.settings.payment.findProvider": "查看支持的支付方式",
-    "admin.settings.openaiExperimentalScheduler.title": "OpenAI 实验调度策略",
-    "admin.settings.openaiExperimentalScheduler.description": "默认关闭。开启后仅影响本网关在 OpenAI 账号间的实验性调度选择逻辑，不代表上游 OpenAI 官方能力。",
-    "admin.settings.openaiExperimentalScheduler.lowRatePriorityTitle": "低倍率优先",
-    "admin.settings.openaiExperimentalScheduler.lowRatePriorityDescription": "开启后优先选择计费倍率较低的账号；倍率相同时，再比较账号优先级和当前负载等。启用实验调度策略后，此开关不生效。",
-    "admin.settings.openaiExperimentalScheduler.oauthRateTitle": "OAuth 调度参考倍率",
-    "admin.settings.openaiExperimentalScheduler.oauthRatePriorityDescription": "OAuth 账号按此参考倍率参与低倍率优先排序；留空时使用各自的账号倍率。API Key 账号优先使用有效探测倍率，无有效探测时使用账号倍率。",
-    "admin.settings.openaiExperimentalScheduler.oauthRateWeightedDescription": "计算“计费倍率”得分时，OAuth 账号使用此参考倍率；留空时使用各自的账号倍率。API Key 账号优先使用有效探测倍率，无有效探测时使用账号倍率。",
-    "admin.settings.openaiExperimentalScheduler.oauthRateInvalid": "OAuth 调度参考倍率必须是非负数字，或留空以使用账号倍率。",
-    "admin.settings.openaiExperimentalScheduler.stickyWeightedTitle": "粘性加权",
-    "admin.settings.openaiExperimentalScheduler.stickyWeightedDescription": "开启后 previous_response_id 和 session_hash 粘性进入高级调度打分；关闭时仍按旧逻辑硬命中粘性账号。",
-    "admin.settings.openaiExperimentalScheduler.subscriptionPriorityTitle": "订阅优先",
-    "admin.settings.openaiExperimentalScheduler.subscriptionPriorityDescription": "开启后先在 ChatGPT 订阅账号池中按权值选取；订阅池拿不到席位时再回退到非订阅账号池。",
-    "admin.settings.openaiExperimentalScheduler.weightsTitle": "调度权值覆盖",
-    "admin.settings.openaiExperimentalScheduler.weightsDescription": "留空时使用配置/环境变量值；配置未设置时使用内置默认值。页面非空设置优先。",
-    "admin.settings.openaiExperimentalScheduler.defaultPlaceholder": "配置/默认：{value}",
+    "admin.settings.openaiExperimentalScheduler.title": "Chính sách điều phối OpenAI thử nghiệm",
+    "admin.settings.openaiExperimentalScheduler.description": "Mặc định tắt. Khi bật, chính sách thử nghiệm chỉ thay đổi cách gateway này chọn tài khoản OpenAI.",
+    "admin.settings.openaiExperimentalScheduler.lowRatePriorityTitle": "Ưu tiên hệ số giá thấp",
+    "admin.settings.openaiExperimentalScheduler.lowRatePriorityDescription": "Ưu tiên tài khoản có hệ số giá thấp. Khi hệ số ngang nhau, gateway xét mức ưu tiên và tải của từng tài khoản. Tùy chọn này chỉ áp dụng khi tắt điều phối thử nghiệm.",
+    "admin.settings.openaiExperimentalScheduler.oauthRateTitle": "Hệ số giá tham chiếu cho OAuth",
+    "admin.settings.openaiExperimentalScheduler.oauthRatePriorityDescription": "Dùng hệ số này để sắp xếp tài khoản OAuth theo hệ số giá thấp. Để trống để dùng hệ số riêng của từng tài khoản. Với tài khoản dùng khóa API, gateway dùng hệ số đã đo nếu có, hoặc hệ số tài khoản.",
+    "admin.settings.openaiExperimentalScheduler.oauthRateWeightedDescription": "Dùng hệ số này để tính điểm chi phí của tài khoản OAuth. Để trống để dùng hệ số riêng của từng tài khoản. Với tài khoản dùng khóa API, gateway dùng hệ số đã đo nếu có, hoặc hệ số tài khoản.",
+    "admin.settings.openaiExperimentalScheduler.oauthRateInvalid": "Hệ số giá tham chiếu phải không âm. Để trống để dùng hệ số của tài khoản.",
+    "admin.settings.openaiExperimentalScheduler.stickyWeightedTitle": "Điều phối có trọng số cho phiên cố định",
+    "admin.settings.openaiExperimentalScheduler.stickyWeightedDescription": "Khi bật, áp dụng điều phối có trọng số cho phiên đã ghim. Tắt để dùng hành vi ghim phiên cũ.",
+    "admin.settings.openaiExperimentalScheduler.subscriptionPriorityTitle": "Ưu tiên tài khoản có gói đăng ký",
+    "admin.settings.openaiExperimentalScheduler.subscriptionPriorityDescription": "Gateway thử chọn tài khoản có gói ChatGPT trước, rồi dùng tài khoản khác khi nhóm ưu tiên không còn chỗ.",
+    "admin.settings.openaiExperimentalScheduler.weightsTitle": "Tùy chỉnh trọng số điều phối",
+    "admin.settings.openaiExperimentalScheduler.weightsDescription": "Để trống để dùng giá trị cấu hình khi khởi động hoặc giá trị mặc định.",
+    "admin.settings.openaiExperimentalScheduler.defaultPlaceholder": "config/default: {value}",
     "admin.settings.openaiExperimentalScheduler.topKLabel": "TopK",
-    "admin.settings.openaiExperimentalScheduler.priorityWeight": "优先级",
-    "admin.settings.openaiExperimentalScheduler.loadWeight": "负载",
-    "admin.settings.openaiExperimentalScheduler.queueWeight": "排队",
-    "admin.settings.openaiExperimentalScheduler.errorRateWeight": "错误率",
-    "admin.settings.openaiExperimentalScheduler.ttftWeight": "首包延迟",
-    "admin.settings.openaiExperimentalScheduler.resetWeight": "重置窗口",
-    "admin.settings.openaiExperimentalScheduler.quotaHeadroomWeight": "额度余量",
-    "admin.settings.openaiExperimentalScheduler.upstreamCostWeight": "计费倍率",
-    "admin.settings.openaiExperimentalScheduler.previousResponseWeight": "previous_response 粘性",
-    "admin.settings.openaiExperimentalScheduler.sessionStickyWeight": "session_hash 粘性",
-    "admin.settings.upstreamBillingProbe.title": "上游倍率自动探测",
+    "admin.settings.openaiExperimentalScheduler.priorityWeight": "Mức ưu tiên",
+    "admin.settings.openaiExperimentalScheduler.loadWeight": "Tải",
+    "admin.settings.openaiExperimentalScheduler.queueWeight": "Hàng đợi",
+    "admin.settings.openaiExperimentalScheduler.errorRateWeight": "Lỗi",
+    "admin.settings.openaiExperimentalScheduler.ttftWeight": "TTFT",
+    "admin.settings.openaiExperimentalScheduler.resetWeight": "Đặt lại cửa sổ",
+    "admin.settings.openaiExperimentalScheduler.quotaHeadroomWeight": "Phòng dẫn đầu Quota",
+    "admin.settings.openaiExperimentalScheduler.upstreamCostWeight": "Hệ số giá upstream",
+    "admin.settings.openaiExperimentalScheduler.previousResponseWeight": "_response trước",
+    "admin.settings.openaiExperimentalScheduler.sessionStickyWeight": "phiên chạy_hhash dính",
+    "admin.settings.upstreamBillingProbe.title": "Phát hiện tốc độ ngược",
     "admin.settings.upstreamBillingProbe.description": "定期获取 OpenAI API Key 所连接上游 Sub2API 站点声明的计费倍率。",
-    "admin.settings.upstreamBillingProbe.enabled": "启用全局自动探测",
+    "admin.settings.upstreamBillingProbe.enabled": "Bật phát hiện tự động toàn cục",
     "admin.settings.upstreamBillingProbe.enabledHint": "开启后，仅对账号自身已启用自动检测的账号执行定时探测。",
-    "admin.settings.upstreamBillingProbe.intervalMinutes": "探测周期（分钟）",
+    "admin.settings.upstreamBillingProbe.intervalMinutes": "Khoảng phát hiện ( Phút)",
     "admin.settings.upstreamBillingProbe.intervalHint": "范围 5–1440 分钟。",
-    "admin.settings.upstreamBillingProbe.saved": "上游倍率自动探测设置已保存",
-    "admin.settings.upstreamBillingProbe.saveFailed": "保存上游倍率自动探测设置失败",
-    "admin.settings.openaiFastPolicy.summaryTargetModels": "目标模型",
-    "admin.settings.openaiFastPolicy.summaryAllModels": "全部模型",
-    "admin.settings.openaiFastPolicy.summaryOtherModels": "其他模型",
-    "admin.settings.openaiFastPolicy.summaryAction.filter": "过滤",
-    "admin.settings.openaiFastPolicy.summaryAction.pass": "透传",
+    "admin.settings.upstreamBillingProbe.saved": "Thiết lập phát hiện tự động tăng tốc độ",
+    "admin.settings.upstreamBillingProbe.saveFailed": "Lỗi lưu thiết lập phát hiện tự động theo dòng",
+    "admin.settings.openaiFastPolicy.summaryTargetModels": "Mẫu mục tiêu",
+    "admin.settings.openaiFastPolicy.summaryAllModels": "Mọi mô hình",
+    "admin.settings.openaiFastPolicy.summaryOtherModels": "Mô hình khác",
+    "admin.settings.openaiFastPolicy.summaryAction.filter": "Lọc",
+    "admin.settings.openaiFastPolicy.summaryAction.pass": "Qua",
     "admin.settings.security.passkeyDeploymentHint":
-      "请由服务器运维在部署配置中将 webauthn.enabled 设为 true，填写 webauthn.rp_id（仅域名）与 webauthn.rp_origins（完整 HTTPS 来源），然后重启服务。",
-    "admin.settings.site.uploadImage": "上传图片",
-    "admin.settings.site.remove": "移除",
-    "admin.settings.platformQuota.platform": "平台",
-    "admin.settings.platformQuota.daily": "日限额 (USD)",
-    "admin.settings.platformQuota.weekly": "周限额 (USD)",
-    "admin.settings.platformQuota.monthly": "月限额 (USD, 30天滚动)",
-    "admin.settings.platformQuota.placeholder": "不限",
+      "Hãy yêu cầu trình tổng đài phục vụ đặt chúng tabauthn. Có khả năng đúng, cấu hình Webauthn.rp_id (chỉ) và Webauthn.rp_origins (đầy đủ nguồn HTTPS) sau đó khởi chạy lại dịch vụ.",
+    "admin.settings.site.uploadImage": "Tải ảnh lên",
+    "admin.settings.site.remove": "Xóa",
+    "admin.settings.platformQuota.platform": "Nền tảng",
+    "admin.settings.platformQuota.daily": "Nhật ký (USD)",
+    "admin.settings.platformQuota.weekly": "Hàng tuần (USD)",
+    "admin.settings.platformQuota.monthly": "Hàng tháng (USD, 30d roll)",
+    "admin.settings.platformQuota.placeholder": "Vô hạn",
     "admin.settings.defaults.defaultPlatformQuotas": "默认平台限额（注册时分配）",
     "admin.settings.defaults.defaultPlatformQuotasHint": "新用户注册时自动写入平台限额记录；已有用户不受影响。留空 = 该平台该窗口不限制。",
-    "admin.settings.defaults.platformQuotaNotice": "月限额为 30 天滚动窗口，非自然月",
-    "admin.settings.authSourceDefaults.platformQuotasOverride": "平台限额覆盖",
-    "admin.settings.authSourceDefaults.platformQuotasOverrideHint": "留空的字段继承「系统默认平台限额」；填 0 表示禁止该窗口使用。",
+    "admin.settings.defaults.platformQuotaNotice": "Chỉ tiêu hàng tháng sử dụng cửa sổ lăn 30 ngày, chứ không phải một tháng.",
+    "admin.settings.authSourceDefaults.platformQuotasOverride": "Name",
+    "admin.settings.authSourceDefaults.platformQuotasOverrideHint": "Các trường trống được thừa kế mặc định của hệ thống. Đặt thành 0 để chặn toàn bộ cửa sổ cho nguồn thô này.",
   };
   return {
     ...actual,
@@ -614,21 +615,21 @@ async function openUsersTab(wrapper: ReturnType<typeof mountView>) {
 
 describe("admin SettingsView email domain quota copy", () => {
   it("documents the email domain quota and empty-whitelist behavior in both locales", () => {
-    expect(zhCommon.auth.emailDomainRegistrationLimit).toContain("主流邮箱");
-    expect(zhCommon.auth.emailDomainRegistrationLimit).toContain("联系客服");
+    expect(vietnameseCommon.auth.emailDomainRegistrationLimit).toContain("email phổ biến");
+    expect(vietnameseCommon.auth.emailDomainRegistrationLimit).toContain("liên hệ hỗ trợ");
     expect(enCommon.auth.emailDomainRegistrationLimit).toContain("mainstream email");
     expect(enCommon.auth.emailDomainRegistrationLimit).toContain("contact support");
 
     // 白名单 hint 描述严格默认语义；额度语义移入独立开关的 hint。
-    const zhWhitelistHint = zhSettings.settings.registration.emailSuffixWhitelistHint;
+    const vietnameseWhitelistHint = vietnameseSettings.settings.registration.emailSuffixWhitelistHint;
     const enWhitelistHint = enSettings.settings.registration.emailSuffixWhitelistHint;
-    expect(zhWhitelistHint).toContain("留空则不限制");
+    expect(vietnameseWhitelistHint).toContain("Để trống nếu không giới hạn");
     expect(enWhitelistHint).toContain("leave empty for no restriction");
 
-    const zhQuotaHint = zhSettings.settings.registration.emailDomainQuotaHint;
+    const vietnameseQuotaHint = vietnameseSettings.settings.registration.emailDomainQuotaHint;
     const enQuotaHint = enSettings.settings.registration.emailDomainQuotaHint;
-    expect(zhQuotaHint).toContain("其他可注册主域名各限注册一个账户");
-    expect(zhQuotaHint).toContain("关闭时非白名单域名直接拒绝");
+    expect(vietnameseQuotaHint).toContain("mỗi miền đăng ký khác được tạo một tài khoản");
+    expect(vietnameseQuotaHint).toContain("Khi tắt, hệ thống từ chối miền ngoài danh sách");
     expect(enQuotaHint).toContain("one account");
     expect(enQuotaHint).toContain("When disabled");
   });
@@ -661,7 +662,7 @@ describe("admin SettingsView payment visible method controls", () => {
     adminSettingsFetch.mockReset();
     showError.mockReset();
     showSuccess.mockReset();
-    localeRef.value = "zh-CN";
+    localeRef.value = "vi-VN";
 
     getSettings.mockResolvedValue({ ...baseSettingsResponse });
     updateSettings.mockImplementation(async (payload) => ({
@@ -814,7 +815,7 @@ describe("admin SettingsView payment visible method controls", () => {
     await openPaymentTab(wrapper);
 
     expect(wrapper.text()).not.toContain("可见方式");
-    expect(wrapper.text()).not.toContain("支付来源");
+    expect(wrapper.text()).not.toContain("Nguồn chi trả");
   });
 
   it("does not replay stale security switches when saving another tab", async () => {
@@ -1087,13 +1088,11 @@ describe("admin SettingsView payment visible method controls", () => {
     const settings = wrapper.get('[data-testid="passkey-settings"]');
     expect(settings.get('[data-testid="passkey-toggle"]').attributes("disabled")).toBeDefined();
     const status = settings.get('[data-testid="passkey-config-status"]');
-    expect(status.text()).toContain(
-      "admin.settings.security.passkeyNotConfigured",
-    );
+    expect(status.text()).toContain("Cấu hình webauthn.enabled");
     expect(status.text()).toContain("webauthn.enabled");
     expect(status.text()).toContain("webauthn.rp_id");
     expect(status.text()).toContain("webauthn.rp_origins");
-    expect(status.text()).toContain("然后重启服务");
+    expect(status.text()).toContain("khởi động lại dịch vụ");
   });
 
   it("loads, edits, validates, and saves forwarded client-IP headers", async () => {
@@ -1523,9 +1522,9 @@ describe("admin SettingsView payment visible method controls", () => {
 
     await flushPromises();
 
-    expect(wrapper.text()).toContain("OpenAI 实验调度策略");
+    expect(wrapper.text()).toContain("Chính sách điều phối OpenAI thử nghiệm");
     expect(wrapper.text()).toContain(
-      "默认关闭。开启后仅影响本网关在 OpenAI 账号间的实验性调度选择逻辑",
+      "chỉ thay đổi cách gateway này chọn tài khoản OpenAI",
     );
     expect(wrapper.text()).not.toContain("OpenAI 高级调度器");
   });
@@ -1551,20 +1550,20 @@ describe("admin SettingsView payment visible method controls", () => {
     await openGatewayTab(wrapper);
 
     const summary = wrapper.get('[data-testid="openai-fast-policy-summary-0"]');
-    expect(summary.text()).toContain("目标模型");
-    expect(summary.text()).toContain("过滤");
-    expect(summary.text()).toContain("其他模型");
-    expect(summary.text()).toContain("透传");
+    expect(summary.text()).toContain("Mẫu mục tiêu");
+    expect(summary.text()).toContain("Lọc");
+    expect(summary.text()).toContain("Mô hình khác");
+    expect(summary.text()).toContain("Qua");
 
     await wrapper
       .get(
         '[role="group"][aria-labelledby="openai-fast-policy-models-label-0"] input[type="text"]',
       )
       .setValue("");
-    expect(summary.text()).toContain("全部模型");
-    expect(summary.text()).toContain("过滤");
-    expect(summary.text()).not.toContain("其他模型");
-    expect(summary.text()).not.toContain("透传");
+    expect(summary.text()).toContain("Mọi mô hình");
+    expect(summary.text()).toContain("Lọc");
+    expect(summary.text()).not.toContain("Mô hình khác");
+    expect(summary.text()).not.toContain("Qua");
   });
 
   it("loads and saves upstream billing probe settings from the gateway tab", async () => {
@@ -1580,7 +1579,7 @@ describe("admin SettingsView payment visible method controls", () => {
 
     const card = wrapper.get('[data-testid="upstream-billing-probe-settings"]');
     expect(card.isVisible()).toBe(true);
-    expect(card.text()).toContain("上游倍率自动探测");
+    expect(card.text()).toContain("Phát hiện tốc độ ngược");
     expect(
       (card.get('[data-testid="upstream-billing-probe-enabled"]').element as HTMLInputElement)
         .checked,
@@ -1596,7 +1595,7 @@ describe("admin SettingsView payment visible method controls", () => {
       enabled: true,
       interval_minutes: 60,
     });
-    expect(showSuccess).toHaveBeenCalledWith("上游倍率自动探测设置已保存");
+    expect(showSuccess).toHaveBeenCalledWith("Thiết lập phát hiện tự động tăng tốc độ");
   });
 
   it("loads and saves configurable Grok cross-client model mapping", async () => {
@@ -1703,7 +1702,7 @@ describe("admin SettingsView payment visible method controls", () => {
     await wrapper.find("form").trigger("submit.prevent");
     await flushPromises();
     expect(updateSettings).not.toHaveBeenCalled();
-    expect(showError).toHaveBeenCalledWith("OAuth 调度参考倍率必须是非负数字，或留空以使用账号倍率。");
+    expect(showError).toHaveBeenCalledWith("Hệ số giá tham chiếu phải không âm. Để trống để dùng hệ số của tài khoản.");
   });
 
   it("loads and preserves an explicitly cleared OAuth rate", async () => {
@@ -1735,13 +1734,13 @@ describe("admin SettingsView payment visible method controls", () => {
     await lowRateToggle.setValue(true);
     const priorityModeText = wrapper.text();
     expect(priorityModeText).toContain(
-      "OAuth 账号按此参考倍率参与低倍率优先排序；留空时使用各自的账号倍率。",
+      "Dùng hệ số này để sắp xếp tài khoản OAuth theo hệ số giá thấp.",
     );
-    expect(priorityModeText.indexOf("低倍率优先")).toBeLessThan(
-      priorityModeText.indexOf("OAuth 调度参考倍率"),
+    expect(priorityModeText.indexOf("Ưu tiên hệ số giá thấp")).toBeLessThan(
+      priorityModeText.indexOf("Hệ số giá tham chiếu cho OAuth"),
     );
-    expect(priorityModeText.indexOf("OAuth 调度参考倍率")).toBeLessThan(
-      priorityModeText.indexOf("OpenAI 实验调度策略"),
+    expect(priorityModeText.indexOf("Hệ số giá tham chiếu cho OAuth")).toBeLessThan(
+      priorityModeText.indexOf("Chính sách điều phối OpenAI thử nghiệm"),
     );
 
     const oauthRateInput = wrapper.get(
@@ -1769,18 +1768,18 @@ describe("admin SettingsView payment visible method controls", () => {
     ).toBe(true);
     const weightedModeText = wrapper.text();
     expect(weightedModeText).toContain(
-      "计算“计费倍率”得分时，OAuth 账号使用此参考倍率；留空时使用各自的账号倍率。",
+      "Dùng hệ số này để tính điểm chi phí của tài khoản OAuth.",
     );
     expect(weightedModeText).not.toContain(
-      "OAuth 账号按此参考倍率参与低倍率优先排序；",
+      "Dùng hệ số này để sắp xếp tài khoản OAuth theo hệ số giá thấp.",
     );
-    expect(weightedModeText.indexOf("订阅优先")).toBeLessThan(
-      weightedModeText.indexOf("OAuth 调度参考倍率"),
+    expect(weightedModeText.indexOf("Ưu tiên tài khoản có gói đăng ký")).toBeLessThan(
+      weightedModeText.indexOf("Hệ số giá tham chiếu cho OAuth"),
     );
-    expect(weightedModeText.indexOf("OAuth 调度参考倍率")).toBeLessThan(
-      weightedModeText.indexOf("调度权值覆盖"),
+    expect(weightedModeText.indexOf("Hệ số giá tham chiếu cho OAuth")).toBeLessThan(
+      weightedModeText.indexOf("Tùy chỉnh trọng số điều phối"),
     );
-    expect(weightedModeText).toContain("计费倍率");
+    expect(weightedModeText).toContain("Hệ số giá upstream");
   });
 
   it("passes translated upload and remove labels to the payment help image uploader", async () => {
@@ -1797,8 +1796,8 @@ describe("admin SettingsView payment visible method controls", () => {
     );
 
     expect(paymentHelpImageUpload).toBeDefined();
-    expect(paymentHelpImageUpload?.attributes("data-upload-label")).toBe("上传图片");
-    expect(paymentHelpImageUpload?.attributes("data-remove-label")).toBe("移除");
+    expect(paymentHelpImageUpload?.attributes("data-upload-label")).toBe("Tải ảnh lên");
+    expect(paymentHelpImageUpload?.attributes("data-remove-label")).toBe("Xóa");
   });
 
   it("normalizes null supported_types from API so provider card stays visible", async () => {
@@ -1979,7 +1978,7 @@ describe("admin SettingsView wechat connect controls", () => {
       wrapper
         .get('[data-testid="wechat-connect-mp-app-secret"]')
         .attributes("placeholder"),
-    ).toContain("密钥已配置");
+    ).toContain("Đã cấu hình khóa bí mật.");
     expect(
       (
         wrapper.get('[data-testid="wechat-connect-frontend-redirect-url"]')
@@ -2057,7 +2056,7 @@ describe("admin SettingsView wechat connect controls", () => {
       wrapper
         .get('[data-testid="wechat-connect-mp-app-secret"]')
         .attributes("placeholder"),
-    ).toContain("密钥已配置");
+    ).toContain("Đã cấu hình khóa bí mật.");
   });
 
   it("collapses auth source defaults until the source is enabled", async () => {
@@ -2084,7 +2083,7 @@ describe("admin SettingsView wechat connect controls", () => {
     expect(
       wrapper.find('[data-testid="auth-source-email-panel"]').exists(),
     ).toBe(true);
-    expect(wrapper.text()).toContain("首次绑定时授权");
+    expect(wrapper.text()).toContain("Ban cho họ mối ràng buộc đầu tiên.");
   });
 
   it("preserves optional OIDC compatibility flags instead of forcing them on save", async () => {
@@ -2135,7 +2134,7 @@ describe("admin SettingsView platform quota matrix", () => {
     adminSettingsFetch.mockReset();
     showError.mockReset();
     showSuccess.mockReset();
-    localeRef.value = "zh-CN";
+    localeRef.value = "vi-VN";
 
     getSettings.mockResolvedValue({ ...baseSettingsResponse });
     updateSettings.mockImplementation(async (payload) => ({

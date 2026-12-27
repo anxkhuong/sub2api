@@ -19,7 +19,7 @@ const i18nStub = {
 }
 
 vi.mock('vue-i18n', () => ({
-  useI18n: () => ({ locale: { value: 'zh-CN' }, t: (key: string) => key })
+  useI18n: () => ({ locale: { value: 'vi-VN' }, t: (key: string) => key })
 }))
 
 describe('AliyunCaptchaWidget', () => {
@@ -67,7 +67,7 @@ describe('AliyunCaptchaWidget', () => {
     expect(initOptions).not.toBeNull()
     expect(initOptions!.mode).toBe('popup')
     expect(initOptions!.SceneId).toBe('scene-1')
-    expect(initOptions!.language).toBe('cn')
+    expect(initOptions!.language).toBe('en')
 
     wrapper.unmount()
   })

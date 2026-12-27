@@ -2,13 +2,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent } from 'vue'
 import { flushPromises, mount } from '@vue/test-utils'
 import { i18n } from '@/i18n'
-import zhCommon from '@/i18n/locales/zh/common'
+import vietnameseCommon from '@/i18n/locales/vi/common'
 
 const originalI18nT = i18n.global.t.bind(i18n.global)
 
 function installCatalogClock() {
   (i18n.global as { t: (key: string, params?: Record<string, unknown>) => string }).t = (key, params) => {
-    let current: unknown = zhCommon
+    let current: unknown = vietnameseCommon
     for (const segment of key.split('.')) {
       if (!current || typeof current !== 'object') return key
       current = (current as Record<string, unknown>)[segment]

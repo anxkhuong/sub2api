@@ -9,11 +9,11 @@ vi.mock('@/i18n', () => ({
   setLocale,
   availableLocales: [
     { code: 'en', name: 'English', flag: '🇺🇸' },
-    { code: 'zh', name: '中文', flag: '🇨🇳' }
+    { code: 'vi', name: 'Tiếng Việt', flag: '🇻🇳' }
   ]
 }))
 
-vi.mock('vue-i18n', () => ({ useI18n: () => ({ locale: { value: 'zh' } }) }))
+vi.mock('vue-i18n', () => ({ useI18n: () => ({ locale: { value: 'vi' } }) }))
 
 const reload = vi.fn()
 
@@ -52,7 +52,7 @@ describe('LocaleSwitcher', () => {
   it('does nothing when the current language is chosen again', async () => {
     const wrapper = mountSwitcher()
 
-    await choose(wrapper, '中文')
+    await choose(wrapper, 'Tiếng Việt')
 
     expect(setLocale).not.toHaveBeenCalled()
     expect(reload).not.toHaveBeenCalled()

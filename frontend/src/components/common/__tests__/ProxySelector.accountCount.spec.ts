@@ -3,13 +3,13 @@ import { enableAutoUnmount, mount, type VueWrapper } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import ProxySelector from '../ProxySelector.vue'
 import enResources from '@/i18n/locales/en/admin/resources'
-import zhResources from '@/i18n/locales/zh/admin/resources'
+import vietnameseResources from '@/i18n/locales/vi/admin/resources'
 import type { Proxy } from '@/types'
 
 vi.mock('@/api/admin', () => ({ adminAPI: { proxies: { testProxy: vi.fn() } } }))
 enableAutoUnmount(afterEach)
 
-async function openSelector(locale: 'zh' | 'en', accountCounts: Array<number | undefined>): Promise<VueWrapper> {
+async function openSelector(locale: 'vi' | 'en', accountCounts: Array<number | undefined>): Promise<VueWrapper> {
   // Real vue-i18n with the real locale files: pluralization and interpolation
   // are exercised exactly as in the app.
   const i18n = createI18n({
@@ -19,7 +19,7 @@ async function openSelector(locale: 'zh' | 'en', accountCounts: Array<number | u
     fallbackWarn: false,
     messages: {
       en: { admin: { proxies: enResources.proxies } },
-      zh: { admin: { proxies: zhResources.proxies } }
+      vi: { admin: { proxies: vietnameseResources.proxies } }
     }
   })
   const proxies: Proxy[] = accountCounts.map((count: number | undefined, i: number) => ({
@@ -47,13 +47,13 @@ function proxyRows(wrapper: VueWrapper) {
 }
 
 describe('ProxySelector account counts', () => {
-  it('shows the bound account count on the right side of each proxy row (zh)', async () => {
-    const wrapper = await openSelector('zh', [0, 7])
+  it('shows the bound account count on the right side of each proxy row (vietnamese)', async () => {
+    const wrapper = await openSelector('vi', [0, 7])
     const rows = proxyRows(wrapper)
 
-    expect(rows[0].get('[data-test="proxy-account-count"]').text()).toBe('0 个账号')
-    expect(rows[1].get('[data-test="proxy-account-count"]').text()).toBe('7 个账号')
-    expect(rows[1].get('[data-test="proxy-account-count"]').attributes('title')).toBe('当前绑定此代理的账号数')
+    expect(rows[0].get('[data-test="proxy-account-count"]').text()).toBe("0 Tài khoản")
+    expect(rows[1].get('[data-test="proxy-account-count"]').text()).toBe("7 Tài khoản")
+    expect(rows[1].get('[data-test="proxy-account-count"]').attributes('title')).toBe("Tài khoản hiện đang dùng ủy nhiệm này")
 
     // The badge sits on the right: after the name/address block, before the test button.
     const children = Array.from(rows[1].element.children)
@@ -72,10 +72,10 @@ describe('ProxySelector account counts', () => {
   })
 
   it('omits the badge when the list was loaded without counts', async () => {
-    const wrapper = await openSelector('zh', [undefined, 2])
+    const wrapper = await openSelector('vi', [undefined, 2])
     const rows = proxyRows(wrapper)
 
     expect(rows[0].find('[data-test="proxy-account-count"]').exists()).toBe(false)
-    expect(rows[1].get('[data-test="proxy-account-count"]').text()).toBe('2 个账号')
+    expect(rows[1].get('[data-test="proxy-account-count"]').text()).toBe("2 Tài khoản")
   })
 })

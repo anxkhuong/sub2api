@@ -10,18 +10,18 @@ import enCommon from '../locales/en/common'
 import enDashboard from '../locales/en/dashboard'
 import enLanding from '../locales/en/landing'
 import enMisc from '../locales/en/misc'
-import zhAdminAccounts from '../locales/zh/admin/accounts'
-import zhAdminChannels from '../locales/zh/admin/channels'
-import zhAdminOps from '../locales/zh/admin/ops'
-import zhAdminOverview from '../locales/zh/admin/overview'
-import zhAdminResources from '../locales/zh/admin/resources'
-import zhAdminSettings from '../locales/zh/admin/settings'
-import zhCommon from '../locales/zh/common'
-import zhDashboard from '../locales/zh/dashboard'
-import zhLanding from '../locales/zh/landing'
-import zhMisc from '../locales/zh/misc'
+import vietnameseAdminAccounts from '../locales/vi/admin/accounts'
+import vietnameseAdminChannels from '../locales/vi/admin/channels'
+import vietnameseAdminOps from '../locales/vi/admin/ops'
+import vietnameseAdminOverview from '../locales/vi/admin/overview'
+import vietnameseAdminResources from '../locales/vi/admin/resources'
+import vietnameseAdminSettings from '../locales/vi/admin/settings'
+import vietnameseCommon from '../locales/vi/common'
+import vietnameseDashboard from '../locales/vi/dashboard'
+import vietnameseLanding from '../locales/vi/landing'
+import vietnameseMisc from '../locales/vi/misc'
 
-// locales/{zh,en}/index.ts 与 admin/index.ts 使用对象展开聚合各域模块，
+// locales/{vietnamese,en}/index.ts 与 admin/index.ts 使用对象展开聚合各域模块，
 // 展开模块之间若出现同名顶层键会静默覆盖。本测试将该风险固化为显式失败。
 type Modules = Record<string, Record<string, unknown>>
 
@@ -42,18 +42,18 @@ function collisions(modules: Modules): string[] {
 }
 
 const roots: Record<string, Modules> = {
-  zh: { landing: zhLanding, common: zhCommon, dashboard: zhDashboard, misc: zhMisc },
+  vi: { landing: vietnameseLanding, common: vietnameseCommon, dashboard: vietnameseDashboard, misc: vietnameseMisc },
   en: { landing: enLanding, common: enCommon, dashboard: enDashboard, misc: enMisc }
 }
 
 const admins: Record<string, Modules> = {
-  zh: {
-    overview: zhAdminOverview,
-    channels: zhAdminChannels,
-    accounts: zhAdminAccounts,
-    resources: zhAdminResources,
-    ops: zhAdminOps,
-    settings: zhAdminSettings
+  vi: {
+    overview: vietnameseAdminOverview,
+    channels: vietnameseAdminChannels,
+    accounts: vietnameseAdminAccounts,
+    resources: vietnameseAdminResources,
+    ops: vietnameseAdminOps,
+    settings: vietnameseAdminSettings
   },
   en: {
     overview: enAdminOverview,

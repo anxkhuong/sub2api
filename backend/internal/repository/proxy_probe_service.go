@@ -63,7 +63,7 @@ var probeURLs = []struct {
 	url    string
 	parser string
 }{
-	{"http://ip-api.com/json/?lang=zh-CN", "ip-api"},
+	{"http://ip-api.com/json/?lang=en", "ip-api"},
 	{"http://api64.ipify.org?format=json", "ipify"},
 }
 

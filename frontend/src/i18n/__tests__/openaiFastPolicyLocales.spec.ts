@@ -1,18 +1,18 @@
 import { describe, expect, it } from 'vitest'
 
 import en from '../locales/en'
-import zh from '../locales/zh'
+import vietnamese from '../locales/vi'
 
 describe('OpenAI Fast/Flex policy locale keys', () => {
-  it('exposes user scope copy at the runtime zh path', () => {
-    expect(zh.admin.settings.openaiFastPolicy).toMatchObject({
-      userIds: '指定用户',
-      userIdsHint: '输入任意邮箱关键词进行模糊搜索。留空表示对全部 Sub2API 用户生效；选中用户的 API Key 请求优先匹配用户规则。',
-      userSearchPlaceholder: '输入用户邮箱搜索',
-      userSearchEmpty: '未找到匹配用户',
-      userDeleted: '（已删除）',
-      userIdFallback: '用户 #{id}',
-      removeUser: '移除用户'
+  it('exposes user scope copy at the runtime vietnamese path', () => {
+    expect(vietnamese.admin.settings.openaiFastPolicy).toMatchObject({
+      userIds: "Người dùng cụ thể",
+      userIdsHint: "Hãy gõ bất cứ phần nào của thư điện tử người dùng cần tìm kiếm. Bỏ rỗng để áp dụng cho mọi người dùng Sub2API. Người dùng đã chọn yêu cầu khớp từ các khoá hệ thống của họ và đặt ưu tiên trên các quy tắc toàn cục.",
+      userSearchPlaceholder: "Tìm kiếm bằng email người dùng",
+      userSearchEmpty: "Không tìm thấy người dùng nào tương ứng",
+      userDeleted: "(được xóa)",
+      userIdFallback: "Người dùng #{id}",
+      removeUser: "Gỡ bỏ người dùng"
     })
   })
 
@@ -29,19 +29,19 @@ describe('OpenAI Fast/Flex policy locale keys', () => {
   })
 
   it('describes target and other-model actions without whitelist terminology', () => {
-    expect(zh.admin.settings.openaiFastPolicy).toMatchObject({
-      tierAll: '全部 tier 值',
+    expect(vietnamese.admin.settings.openaiFastPolicy).toMatchObject({
+      tierAll: "Tất cả mức dịch vụ",
       tierUltrafast: 'ultrafast',
-      tierMissing: '省略 tier',
-      modelWhitelist: '目标模型',
-      fallbackAction: '其他模型处理方式',
-      summaryTargetModels: '目标模型',
-      summaryOtherModels: '其他模型'
+      tierMissing: "Không truyền mức dịch vụ",
+      modelWhitelist: "Mô hình đích",
+      fallbackAction: "Xử lý các mô hình khác",
+      summaryTargetModels: "Mô hình đích",
+      summaryOtherModels: "Mô hình khác"
     })
-    expect(zh.admin.settings.openaiFastPolicy.modelWhitelistHint).toContain(
-      '留空时“处理方式”应用于全部模型'
+    expect(vietnamese.admin.settings.openaiFastPolicy.modelWhitelistHint).toContain(
+      'Để trống để áp dụng Hành động cho tất cả mô hình'
     )
-    expect(zh.admin.settings.openaiFastPolicy.modelWhitelistHint).not.toContain('白名单')
+    expect(vietnamese.admin.settings.openaiFastPolicy.modelWhitelistHint).not.toContain('danh sách cho phép')
 
     expect(en.admin.settings.openaiFastPolicy).toMatchObject({
       tierAll: 'All tier values',

@@ -3,7 +3,7 @@ import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import en from '@/i18n/locales/en'
-import zh from '@/i18n/locales/zh'
+import vietnamese from '@/i18n/locales/vi'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const read = (path: string) => readFileSync(resolve(here, path), 'utf8')
@@ -27,8 +27,8 @@ describe('Prompt Audit integration surface', () => {
   })
 
   it('keeps Prompt Audit locale trees symmetric and all operational controls named', () => {
-    expect(Object.keys(zh.admin.promptAudit)).toEqual(Object.keys(en.admin.promptAudit))
-    expect(zh.nav.securityAudit).toBeTruthy()
+    expect(Object.keys(vietnamese.admin.promptAudit)).toEqual(Object.keys(en.admin.promptAudit))
+    expect(vietnamese.nav.securityAudit).toBeTruthy()
     expect(en.nav.securityAudit).toBeTruthy()
     const endpoint = read('../components/EndpointPool.vue')
     const events = read('../components/EventWorkspace.vue')
