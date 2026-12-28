@@ -387,6 +387,7 @@ export default {
       success: "Thành công trong việc trả tiền",
       subscriptionSuccess: "Đăng ký thành công",
       processing: "Xử lý chi trả",
+      receivedHint: 'Đã nhận tiền và đang xử lý ghi có. Hãy xem lịch sử đơn hàng để theo dõi và đừng thanh toán lại.',
       processingHint: "Xác nhận trả tiền vẫn còn đó. Trang này sẽ tự động nạp lại.",
       failed: "Việc trả tiền thất bại",
       backToRecharge: "Trở lại nạp lại",

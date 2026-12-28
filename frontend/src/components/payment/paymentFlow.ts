@@ -7,6 +7,13 @@ import type {
   WechatOAuthInfo,
 } from '@/types/payment'
 
+export type PaymentOutcome = 'success' | 'processing' | 'cancelled' | 'expired'
+
+export function isPaymentFulfillmentPending(order: { status?: string; paid_at?: string | null } | null): boolean {
+  const status = order?.status?.trim().toUpperCase()
+  return status === 'PAID' || status === 'RECHARGING' || (status === 'FAILED' && Boolean(order?.paid_at))
+}
+
 export const PAYMENT_RECOVERY_STORAGE_KEY = 'payment.recovery.current'
 
 const VISIBLE_METHOD_ALIASES = {

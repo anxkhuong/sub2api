@@ -29,7 +29,7 @@
             {{ statusTitle }}
           </h2>
           <p v-if="isPending" class="mt-2 text-sm text-gray-500 dark:text-gray-400">
-            {{ t('payment.result.processingHint') }}
+            {{ t(paymentReceived ? 'payment.result.receivedHint' : 'payment.result.processingHint') }}
           </p>
         </div>
         <!-- Order Info -->
@@ -55,11 +55,11 @@
               <span class="text-gray-500 dark:text-gray-400">{{ t('payment.orders.payAmount') }}</span>
               <span class="font-bold text-primary-600 dark:text-primary-400">{{ formatGatewayAmount(order.pay_amount) }}</span>
             </div>
-            <div v-if="hasAmountFields(order) && orderBonusAmount(order) > 0" class="flex justify-between">
+            <div v-if="isSuccess && hasAmountFields(order) && orderBonusAmount(order) > 0" class="flex justify-between">
               <span class="text-gray-500 dark:text-gray-400">{{ t('payment.orders.bonusAmount') }}</span>
               <span class="font-medium text-amber-600 dark:text-amber-400">+${{ orderBonusAmount(order).toFixed(2) }}</span>
             </div>
-            <div v-if="hasAmountFields(order) && (order.amount !== order.pay_amount || orderBonusAmount(order) > 0)" class="flex justify-between">
+            <div v-if="isSuccess && hasAmountFields(order) && (order.amount !== order.pay_amount || orderBonusAmount(order) > 0)" class="flex justify-between">
               <span class="text-gray-500 dark:text-gray-400">{{ t('payment.orders.creditedAmount') }}</span>
               <span class="font-medium text-gray-900 dark:text-white">{{ order.order_type === 'balance' ? '$' + order.amount.toFixed(2) : formatGatewayAmount(order.amount) }}</span>
             </div>
@@ -108,6 +108,7 @@ import OrderStatusBadge from '@/components/payment/OrderStatusBadge.vue'
 import {
   PAYMENT_RECOVERY_STORAGE_KEY,
   clearPaymentRecoverySnapshot,
+  isPaymentFulfillmentPending,
   readPaymentRecoverySnapshot,
 } from '@/components/payment/paymentFlow'
 import { usePaymentStore } from '@/stores/payment'
@@ -141,7 +142,6 @@ interface ReturnInfo {
 }
 const returnInfo = ref<ReturnInfo | null>(null)
 
-const SUCCESS_STATUSES = new Set(['COMPLETED', 'PAID', 'RECHARGING'])
 const PENDING_STATUSES = new Set(['PENDING', 'CREATED', 'WAITING', 'PROCESSING'])
 const STATUS_REFRESH_INTERVAL_MS = 2000
 const STATUS_REFRESH_MAX_ATTEMPTS = 15
@@ -178,12 +178,11 @@ const localeCode = computed(() => {
 })
 
 const isSuccess = computed(() => {
-  return isSuccessStatus(order.value?.status)
+  return normalizeOrderStatus(order.value?.status) === 'COMPLETED'
 })
 
-const isPending = computed(() => {
-  return isPendingStatus(order.value?.status)
-})
+const paymentReceived = computed(() => isPaymentFulfillmentPending(order.value))
+const isPending = computed(() => needsStatusRefresh(order.value))
 
 const statusTitle = computed(() => {
   if (isSuccess.value) {
@@ -204,6 +203,9 @@ function formatGatewayAmount(value: number): string {
 }
 
 function setResolvedOrder(nextOrder: ResolvedOrder | null): void {
+  if (restoredOrderId && hasOrderId(nextOrder) && nextOrder.id !== restoredOrderId) {
+    clearRecoverySnapshot()
+  }
   order.value = nextOrder
   if (nextOrder && 'currency' in nextOrder && nextOrder.currency) {
     currency.value = normalizePaymentCurrency(nextOrder.currency)
@@ -259,18 +261,8 @@ function displayOrderStatus(status: string): OrderStatus {
   return normalizeOrderStatus(status) as OrderStatus
 }
 
-function isSuccessStatus(status: string | null | undefined): boolean {
-  return SUCCESS_STATUSES.has(normalizeOrderStatus(status))
-}
-
-function isPendingStatus(status: string | null | undefined): boolean {
-  return PENDING_STATUSES.has(normalizeOrderStatus(status))
-}
-
-// Payment can be accepted before the balance or subscription is credited.
-function needsStatusRefresh(status: string | null | undefined): boolean {
-  const normalized = normalizeOrderStatus(status)
-  return PENDING_STATUSES.has(normalized) || normalized === 'PAID' || normalized === 'RECHARGING'
+function needsStatusRefresh(currentOrder: ResolvedOrder | null): boolean {
+  return PENDING_STATUSES.has(normalizeOrderStatus(currentOrder?.status)) || isPaymentFulfillmentPending(currentOrder)
 }
 
 function readRouteQueryString(key: string): string {
@@ -359,16 +351,15 @@ function clearRecoverySnapshot(): void {
   clearPaymentRecoverySnapshot(window.localStorage, PAYMENT_RECOVERY_STORAGE_KEY)
 }
 
-function clearRecoverySnapshotForTerminalStatus(status: string | null | undefined): void {
-  if (!status) return
-  if (!isPendingStatus(status)) {
+function clearRecoverySnapshotForTerminalStatus(currentOrder: ResolvedOrder): void {
+  if (currentOrder.status && !needsStatusRefresh(currentOrder)) {
     clearRecoverySnapshot()
   }
 }
 
 function scheduleStatusRefresh(refreshOrder: (() => Promise<ResolvedOrder | null>) | null): void {
   clearStatusRefreshTimer()
-  if (disposed || !refreshOrder || !needsStatusRefresh(order.value?.status) || refreshAttempts.value >= STATUS_REFRESH_MAX_ATTEMPTS) {
+  if (disposed || !refreshOrder || !needsStatusRefresh(order.value) || refreshAttempts.value >= STATUS_REFRESH_MAX_ATTEMPTS) {
     return
   }
 
@@ -378,7 +369,7 @@ function scheduleStatusRefresh(refreshOrder: (() => Promise<ResolvedOrder | null
     if (disposed) return
     if (refreshedOrder) {
       setResolvedOrder(refreshedOrder)
-      clearRecoverySnapshotForTerminalStatus(refreshedOrder.status)
+      clearRecoverySnapshotForTerminalStatus(refreshedOrder)
     }
 
     scheduleStatusRefresh(refreshOrder)
@@ -486,7 +477,7 @@ onMounted(async () => {
   }
 
   if (order.value) {
-    clearRecoverySnapshotForTerminalStatus(order.value.status)
+    clearRecoverySnapshotForTerminalStatus(order.value)
     scheduleStatusRefresh(refreshOrder)
   } else if (returnInfo.value) {
     clearRecoverySnapshot()

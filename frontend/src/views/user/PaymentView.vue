@@ -309,6 +309,7 @@ import {
   getVisibleMethods,
   normalizeVisibleMethod,
   readPaymentRecoverySnapshot,
+  type PaymentOutcome,
   type PaymentRecoverySnapshot,
   writePaymentRecoverySnapshot,
 } from '@/components/payment/paymentFlow'
@@ -524,7 +525,11 @@ async function onPaymentSuccess() {
   await redirectToPaymentResult(completedPayment)
 }
 
-function onPaymentSettled() {
+function onPaymentSettled(outcome: PaymentOutcome) {
+  if (outcome === 'processing') {
+    void redirectToPaymentResult(paymentState.value)
+    return
+  }
   removeRecoverySnapshot()
 }
 

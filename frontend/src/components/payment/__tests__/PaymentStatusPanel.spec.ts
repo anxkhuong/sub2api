@@ -73,8 +73,8 @@ describe('PaymentStatusPanel', () => {
     vi.useRealTimers()
   })
 
-  it('treats RECHARGING as a successful terminal state', async () => {
-    pollOrderStatus.mockResolvedValue(orderFactory('RECHARGING'))
+  it.each(['PAID', 'RECHARGING', 'FAILED'])('hands a confirmed %s order to processing', async (status) => {
+    pollOrderStatus.mockResolvedValue({ ...orderFactory(status), paid_at: '2026-04-20T12:00:00Z' })
 
     const wrapper = mount(PaymentStatusPanel, {
       props: {
@@ -96,8 +96,10 @@ describe('PaymentStatusPanel', () => {
     await flushPromises()
 
     expect(pollOrderStatus).toHaveBeenCalledWith(42)
-    expect(wrapper.text()).toContain('payment.result.success')
-    expect(wrapper.emitted('success')).toHaveLength(1)
+    expect(wrapper.text()).toContain('payment.result.receivedHint')
+    expect(wrapper.text()).not.toContain('payment.result.success')
+    expect(wrapper.emitted('settled')).toEqual([['processing']])
+    expect(wrapper.emitted('success')).toBeUndefined()
   })
 
   it('shows reopen button in QR mode when payUrl is also available', async () => {

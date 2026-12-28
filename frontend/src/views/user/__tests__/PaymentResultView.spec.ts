@@ -259,20 +259,25 @@ describe('PaymentResultView', () => {
     expect(window.localStorage.getItem(PAYMENT_RECOVERY_STORAGE_KEY)).toBeNull()
   })
 
-  it('continues through PAID and RECHARGING before refreshing the fulfilled balance once', async () => {
+  it('continues through PAID, RECHARGING, and a failed credit attempt before refreshing the fulfilled balance once', async () => {
     vi.useFakeTimers()
     routeState.query = { resume_token: 'paid' }
-    for (const status of ['PAID', 'RECHARGING', 'COMPLETED']) {
-      resolveOrderPublicByResumeToken.mockResolvedValueOnce({ data: orderFactory(status) })
+    for (const status of ['PAID', 'RECHARGING', 'FAILED', 'COMPLETED']) {
+      resolveOrderPublicByResumeToken.mockResolvedValueOnce({ data: { ...orderFactory(status), paid_at: '2026-04-20T12:00:00Z' } })
     }
     const wrapper = mount(PaymentResultView, { global: { stubs: { OrderStatusBadge: true } } })
     await flushPromises()
-    expect(wrapper.text()).toContain('payment.result.success')
+    expect(wrapper.text()).toContain('payment.result.receivedHint')
+    expect(wrapper.text()).not.toContain('payment.result.success')
     await vi.advanceTimersByTimeAsync(2000)
     expect(resolveOrderPublicByResumeToken).toHaveBeenCalledTimes(2)
     expect(refreshUser).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(wrapper.text()).toContain('payment.result.receivedHint')
+    expect(refreshUser).not.toHaveBeenCalled()
     await vi.advanceTimersByTimeAsync(8000)
-    expect(resolveOrderPublicByResumeToken).toHaveBeenCalledTimes(3)
+    expect(resolveOrderPublicByResumeToken).toHaveBeenCalledTimes(4)
+    expect(wrapper.text()).toContain('payment.result.success')
     expect(refreshUser).toHaveBeenCalledTimes(1)
     expect(fetchActiveSubscriptions).not.toHaveBeenCalled()
   })
@@ -400,7 +405,8 @@ describe('PaymentResultView', () => {
     expect(resolveOrderPublicByResumeToken).toHaveBeenCalledWith('resume-fail')
     expect(pollOrderStatus).toHaveBeenCalledWith(77)
     expect(verifyOrderPublic).not.toHaveBeenCalled()
-    expect(wrapper.text()).toContain('payment.result.success')
+    expect(wrapper.text()).toContain('payment.result.receivedHint')
+    expect(wrapper.text()).not.toContain('payment.result.success')
     expect(window.localStorage.getItem(PAYMENT_RECOVERY_STORAGE_KEY)).toBeNull()
   })
 
@@ -431,7 +437,8 @@ describe('PaymentResultView', () => {
     expect(resolveOrderPublicByResumeToken).toHaveBeenCalledWith('resume-fail')
     expect(verifyOrderPublic).toHaveBeenCalledWith('legacy-should-not-run')
     expect(pollOrderStatus).not.toHaveBeenCalled()
-    expect(wrapper.text()).toContain('payment.result.success')
+    expect(wrapper.text()).toContain('payment.result.receivedHint')
+    expect(wrapper.text()).not.toContain('payment.result.success')
   })
 
   it('ignores a stale global recovery snapshot when legacy return markers do not identify the order', async () => {
@@ -483,7 +490,8 @@ describe('PaymentResultView', () => {
     expect(verifyOrder).toHaveBeenCalledWith('legacy-123')
     expect(verifyOrderPublic).toHaveBeenCalledWith('legacy-123')
     expect(pollOrderStatus).not.toHaveBeenCalled()
-    expect(wrapper.text()).toContain('payment.result.success')
+    expect(wrapper.text()).toContain('payment.result.receivedHint')
+    expect(wrapper.text()).not.toContain('payment.result.success')
   })
 
   it('renders the minimal public out_trade_no verification result without payment_type', async () => {
@@ -512,7 +520,8 @@ describe('PaymentResultView', () => {
 
     await flushPromises()
 
-    expect(wrapper.text()).toContain('payment.result.success')
+    expect(wrapper.text()).toContain('payment.result.receivedHint')
+    expect(wrapper.text()).not.toContain('payment.result.success')
     expect(wrapper.text()).toContain('legacy-minimal')
     expect(wrapper.text()).not.toContain('payment.orders.paymentMethod')
   })
@@ -578,7 +587,8 @@ describe('PaymentResultView', () => {
     await flushPromises()
 
     expect(resolveOrderPublicByResumeToken).toHaveBeenCalledWith('resume-77')
-    expect(wrapper.text()).toContain('payment.result.success')
+    expect(wrapper.text()).toContain('payment.result.receivedHint')
+    expect(wrapper.text()).not.toContain('payment.result.success')
   })
 
   it('uses the currency returned by the order API when rendering amounts', async () => {

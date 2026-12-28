@@ -10,6 +10,7 @@ import (
 	"time"
 
 	dbent "github.com/Wei-Shaw/sub2api/ent"
+	"github.com/Wei-Shaw/sub2api/ent/paymentorder"
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/pagination"
@@ -35,15 +36,6 @@ const (
 	enforceRedeemRateLimit redeemRateLimitPolicy = iota
 	bypassRedeemRateLimit
 )
-
-type ctxKeySkipRedeemAffiliate struct{}
-
-// ContextSkipRedeemAffiliate returns a context that suppresses the redeem-level
-// affiliate rebate. Used by payment fulfillment which handles rebate separately
-// via applyAffiliateRebateForOrder (with audit-log deduplication).
-func ContextSkipRedeemAffiliate(ctx context.Context) context.Context {
-	return context.WithValue(ctx, ctxKeySkipRedeemAffiliate{}, true)
-}
 
 // RedeemCache defines cache operations for redeem service
 type RedeemCache interface {
@@ -395,14 +387,6 @@ func (s *RedeemService) Redeem(ctx context.Context, userID int64, code string) (
 	return s.redeem(ctx, userID, code, enforceRedeemRateLimit)
 }
 
-// redeemForPaymentFulfillment is restricted to trusted payment fulfillment.
-// Payment retries must not be blocked by, or contribute to, a user's public
-// redeem failure counter. All code validation and transactional updates remain
-// identical to the public redemption path.
-func (s *RedeemService) redeemForPaymentFulfillment(ctx context.Context, userID int64, code string) (*RedeemCode, error) {
-	return s.redeem(ContextSkipRedeemAffiliate(ctx), userID, code, bypassRedeemRateLimit)
-}
-
 // RedeemForAdminFulfillment is restricted to trusted admin fulfillment.
 // Admin retries must not be blocked by, or contribute to, a user's public
 // redeem failure counter. Unlike payment fulfillment, the normal redeem-level
@@ -476,6 +460,16 @@ func (s *RedeemService) redeem(ctx context.Context, userID int64, code string, r
 
 	// 将事务放入 context，使 repository 方法能够使用同一事务
 	txCtx := dbent.NewTxContext(ctx, tx)
+
+	// Payment receipts are reserved for the order's own fulfillment, including
+	// existing unused receipts left by earlier versions.
+	paymentReceipt, err := tx.PaymentOrder.Query().Where(paymentorder.RechargeCodeEQ(redeemCode.Code)).Exist(txCtx)
+	if err != nil {
+		return nil, fmt.Errorf("check payment receipt: %w", err)
+	}
+	if paymentReceipt {
+		return nil, ErrRedeemCodeNotFound
+	}
 
 	// 【关键】先标记兑换码为已使用，确保并发安全
 	// 利用数据库乐观锁（WHERE status = 'unused'）保证原子性
@@ -604,9 +598,6 @@ func (s *RedeemService) invalidateRedeemCaches(ctx context.Context, userID int64
 }
 
 func (s *RedeemService) tryAccrueAffiliateRebateForRedeem(ctx context.Context, userID int64, amount float64) {
-	if ctx.Value(ctxKeySkipRedeemAffiliate{}) != nil {
-		return
-	}
 	if s.affiliateService == nil {
 		return
 	}

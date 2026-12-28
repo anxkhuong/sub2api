@@ -21,6 +21,7 @@ export interface PublicOrderVerifyResult {
   paid: boolean
   created_at: string
   expires_at: string
+  paid_at?: string
 }
 
 export const paymentAPI = {

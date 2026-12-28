@@ -831,26 +831,25 @@ func TestPublicRedeemStillIncrementsInvalidCodeFailures(t *testing.T) {
 	require.Equal(t, 1, cache.releaseCalls)
 }
 
-func TestPaymentRedeemDoesNotIncrementFailureLimit(t *testing.T) {
+func TestPaymentReceiptCannotBeRedeemed(t *testing.T) {
 	ctx := context.Background()
-	cache := &paymentFulfillmentRedeemCacheStub{count: redeemMaxFailedAttempts}
-	redeemRepo := &redeemRejectRepo{code: RedeemCode{
-		ID:     1,
-		Code:   "PAY-EXPIRED",
-		Type:   RedeemTypeBalance,
-		Value:  10,
-		Status: StatusExpired,
+	client := newPaymentConfigServiceTestClient(t)
+	order := createPaymentFulfillmentSubscriptionOrder(t, ctx, client, OrderStatusPaid, time.Now())
+	repo := &redeemRejectRepo{code: RedeemCode{
+		ID: 1, Code: order.RechargeCode, Type: RedeemTypeBalance, Value: order.Amount, Status: StatusUnused,
 	}}
-	svc := &RedeemService{redeemRepo: redeemRepo, cache: cache}
+	users := &mockUserRepo{getByIDUser: &User{ID: order.UserID}}
+	svc := NewRedeemService(repo, users, nil, nil, nil, client, nil, nil)
 
-	result, err := svc.redeemForPaymentFulfillment(ctx, 42, redeemRepo.code.Code)
-
-	require.Nil(t, result)
-	require.ErrorIs(t, err, ErrRedeemCodeExpired)
-	require.Zero(t, cache.getCalls)
-	require.Zero(t, cache.incrementCalls)
-	require.Equal(t, 1, cache.acquireCalls)
-	require.Equal(t, 1, cache.releaseCalls)
+	for _, userID := range []int64{order.UserID, order.UserID + 1} {
+		receipt, err := svc.Redeem(ctx, userID, order.RechargeCode)
+		require.Nil(t, receipt)
+		require.ErrorIs(t, err, ErrRedeemCodeNotFound)
+	}
+	receipt, err := svc.RedeemForAdminFulfillment(ctx, order.UserID, order.RechargeCode)
+	require.Nil(t, receipt)
+	require.ErrorIs(t, err, ErrRedeemCodeNotFound)
+	require.Equal(t, StatusUnused, repo.code.Status)
 }
 
 func TestExecuteBalanceFulfillmentBypassesUserRedeemRateLimit(t *testing.T) {
@@ -882,10 +881,10 @@ func TestExecuteBalanceFulfillmentBypassesUserRedeemRateLimit(t *testing.T) {
 	require.InDelta(t, order.Amount, credited, 1e-8)
 	require.Zero(t, cache.getCalls, "trusted payment fulfillment must not read the public failure counter")
 	require.Zero(t, cache.incrementCalls, "trusted payment fulfillment must not mutate the public failure counter")
-	require.Equal(t, 1, cache.acquireCalls)
-	require.Equal(t, 1, cache.releaseCalls)
+	require.Zero(t, cache.acquireCalls)
+	require.Zero(t, cache.releaseCalls)
 	require.Equal(t, 1, redeemRepo.createCalls)
-	require.Len(t, redeemRepo.useCalls, 1)
+	require.Empty(t, redeemRepo.useCalls, "new receipts are already used when they are written")
 
 	usedCode := redeemRepo.codesByCode[order.RechargeCode]
 	require.Equal(t, StatusUsed, usedCode.Status)

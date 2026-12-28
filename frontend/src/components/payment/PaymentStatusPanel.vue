@@ -40,6 +40,14 @@
       </div>
     </template>
 
+    <template v-else-if="outcome === 'processing'">
+      <div class="card space-y-3 p-6 text-center">
+        <p class="text-lg font-semibold">{{ t('payment.result.processing') }}</p>
+        <p class="text-sm text-gray-500 dark:text-gray-400">{{ t('payment.result.receivedHint') }}</p>
+        <button class="btn btn-secondary" @click="handleDone">{{ t('common.confirm') }}</button>
+      </div>
+    </template>
+
     <!-- Cancelled -->
     <template v-else-if="outcome === 'cancelled'">
       <div class="card p-6">
@@ -239,6 +247,7 @@ import { extractI18nErrorMessage } from '@/utils/apiError'
 import { getPaymentPopupFeatures, isBuiltInAlipayMethod, isBuiltInWxpayMethod } from '@/components/payment/providerConfig'
 import { currencySymbol, formatPaymentAmount, normalizePaymentCurrency } from '@/components/payment/currency'
 import type { PaymentOrder } from '@/types/payment'
+import { isPaymentFulfillmentPending, type PaymentOutcome } from './paymentFlow'
 import Icon from '@/components/icons/Icon.vue'
 import QRCode from 'qrcode'
 import alipayIcon from '@/assets/icons/alipay.svg'
@@ -263,8 +272,6 @@ const props = defineProps<{
   outTradeNo?: string
   mobileAlipayDeepLink?: boolean
 }>()
-
-type PaymentOutcome = 'success' | 'cancelled' | 'expired'
 
 const emit = defineEmits<{ done: []; success: []; settled: [outcome: PaymentOutcome] }>()
 
@@ -291,7 +298,6 @@ const localeCode = computed(() => {
   return undefined
 })
 
-// Terminal outcome: null = still active, 'success' | 'cancelled' | 'expired'
 const outcome = ref<PaymentOutcome | null>(null)
 
 let pollTimer: ReturnType<typeof setInterval> | null = null
@@ -352,10 +358,6 @@ const displayOrderNumber = computed(() => props.outTradeNo || `#${props.orderId}
 
 function formatGatewayAmount(value: number, currency?: string | null): string {
   return formatPaymentAmount(value, currency || paymentCurrency.value, localeCode.value)
-}
-
-function isSuccessStatus(status: string | null | undefined): boolean {
-  return status === 'COMPLETED' || status === 'PAID' || status === 'RECHARGING'
 }
 
 function reopenPopup() {
@@ -441,11 +443,14 @@ async function pollStatus() {
     if (outcome.value) return
     order = await tryRecoverPendingOrder(order)
     if (outcome.value) return
-    if (isSuccessStatus(order.status)) {
+    if (order.status === 'COMPLETED') {
       cleanup()
       paidOrder.value = order
       setOutcome('success')
       emit('success')
+    } else if (isPaymentFulfillmentPending(order)) {
+      cleanup()
+      setOutcome('processing')
     } else if (order.status === 'CANCELLED') {
       cleanup()
       setOutcome('cancelled')

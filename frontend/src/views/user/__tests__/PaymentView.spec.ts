@@ -4,6 +4,7 @@ import PaymentView from '../PaymentView.vue'
 import { PAYMENT_RECOVERY_STORAGE_KEY } from '@/components/payment/paymentFlow'
 import { formatPaymentAmount } from '@/components/payment/currency'
 import AmountInput from '@/components/payment/AmountInput.vue'
+import PaymentStatusPanel from '@/components/payment/PaymentStatusPanel.vue'
 import SubscriptionPlanCard from '@/components/payment/SubscriptionPlanCard.vue'
 import en from '@/i18n/locales/en'
 import vietnamese from '@/i18n/locales/vi'
@@ -413,6 +414,14 @@ describe('PaymentView recharge rate preview', () => {
     await submit.trigger('click')
     await flushPromises()
     expect(createOrder).toHaveBeenCalledWith(expect.objectContaining({ amount: 2, payment_type: 'vietqr' }))
+
+    wrapper.getComponent(PaymentStatusPanel).vm.$emit('settled', 'processing')
+    await flushPromises()
+    expect(routerPush).toHaveBeenCalledWith({
+      path: '/payment/result',
+      query: { order_id: '123', out_trade_no: 'SB4KM7QX' },
+    })
+    expect(window.localStorage.getItem(PAYMENT_RECOVERY_STORAGE_KEY)).not.toBeNull()
   })
 
   it('uses the selected payment method currency in both locale templates', async () => {

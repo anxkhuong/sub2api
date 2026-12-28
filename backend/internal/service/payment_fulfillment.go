@@ -325,6 +325,7 @@ func (s *PaymentService) acquirePaymentFulfillmentLease(ctx context.Context, o *
 	updated, err := s.entClient.PaymentOrder.Update().
 		Where(
 			paymentorder.IDEQ(o.ID),
+			paymentorder.PaidAtNotNil(),
 			paymentorder.Or(
 				paymentorder.StatusIn(OrderStatusPaid, OrderStatusFailed),
 				paymentorder.And(
@@ -425,7 +426,74 @@ func validatePaymentRedeemCode(o *dbent.PaymentOrder, code *RedeemCode) error {
 }
 
 func (s *PaymentService) doBalance(ctx context.Context, o *dbent.PaymentOrder, lease *paymentFulfillmentLease) error {
-	// Idempotency: check if redeem code already exists (from a previous partial run)
+	if err := s.creditPaidBalance(ctx, o, lease); err != nil {
+		return err
+	}
+	if err := s.applyAffiliateRebateForOrder(ctx, o); err != nil {
+		return err
+	}
+	return s.markCompleted(ctx, o, lease, "RECHARGE_SUCCESS")
+}
+
+func (s *PaymentService) creditPaidBalance(ctx context.Context, o *dbent.PaymentOrder, lease *paymentFulfillmentLease) error {
+	if s.redeemService == nil || lease == nil || o.RechargeCode == "" || !isValidProviderAmount(o.Amount) {
+		return errors.New("invalid balance fulfillment state")
+	}
+
+	tx, err := s.entClient.Tx(ctx)
+	if err != nil {
+		return fmt.Errorf("begin balance credit: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	client := tx.Client()
+	txCtx := dbent.NewTxContext(ctx, tx)
+
+	// Lock the order inside the same transaction as the credit. A stale worker
+	// cannot write after another worker takes over the order.
+	locked, err := client.PaymentOrder.Update().Where(
+		paymentorder.IDEQ(o.ID),
+		paymentorder.UserIDEQ(o.UserID),
+		paymentorder.OrderTypeEQ(payment.OrderTypeBalance),
+		paymentorder.StatusEQ(OrderStatusRecharging),
+		paymentorder.PaidAtNotNil(),
+		paymentorder.UpdatedAtEQ(lease.version),
+	).SetUpdatedAt(lease.version).Save(txCtx)
+	if err != nil {
+		return fmt.Errorf("lock order for balance credit: %w", err)
+	}
+	if locked != 1 {
+		return infraerrors.Conflict("CONFLICT", "paid order fulfillment lease was lost")
+	}
+
+	orderID := strconv.FormatInt(o.ID, 10)
+	const creditAction = "BALANCE_CREDITED"
+	credited, err := client.PaymentAuditLog.Query().
+		Where(paymentauditlog.OrderIDEQ(orderID), paymentauditlog.ActionEQ(creditAction)).Exist(txCtx)
+	if err != nil {
+		return fmt.Errorf("check balance credit: %w", err)
+	}
+	if !credited {
+		if err := s.writeBalanceCredit(txCtx, o); err != nil {
+			return err
+		}
+		detail, _ := json.Marshal(map[string]any{"userID": o.UserID, "creditedAmount": o.Amount})
+		if _, err := client.PaymentAuditLog.Create().
+			SetOrderID(orderID).SetAction(creditAction).SetOperator("system").SetDetail(string(detail)).
+			Save(txCtx); err != nil {
+			return fmt.Errorf("record balance credit: %w", err)
+		}
+	}
+
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit balance credit: %w", err)
+	}
+	// Repeat invalidation after a recovered commit, including when the original
+	// process stopped before invalidating the caches.
+	s.redeemService.invalidateRedeemCaches(ctx, o.UserID, &RedeemCode{Type: RedeemTypeBalance})
+	return nil
+}
+
+func (s *PaymentService) writeBalanceCredit(ctx context.Context, o *dbent.PaymentOrder) error {
 	existing, lookupErr := s.redeemService.GetByCode(ctx, o.RechargeCode)
 	action, err := resolveRedeemAction(existing, lookupErr)
 	if err != nil {
@@ -439,26 +507,23 @@ func (s *PaymentService) doBalance(ctx context.Context, o *dbent.PaymentOrder, l
 
 	switch action {
 	case redeemActionSkipCompleted:
-		if err := s.applyAffiliateRebateForOrder(ctx, o); err != nil {
-			return err
-		}
-		// Code already created and redeemed — just mark completed
-		return s.markCompleted(ctx, o, lease, "RECHARGE_SUCCESS")
+		// Older versions may have committed the top-up before recording completion.
+		return nil
 	case redeemActionCreate:
-		rc := &RedeemCode{Code: o.RechargeCode, Type: RedeemTypeBalance, Value: o.Amount, Status: StatusUnused}
-		if err := s.redeemService.CreateCode(ctx, rc); err != nil {
-			return fmt.Errorf("create redeem code: %w", err)
+		now := time.Now()
+		receipt := &RedeemCode{Code: o.RechargeCode, Type: RedeemTypeBalance, Value: o.Amount, Status: StatusUsed, UsedBy: &o.UserID, UsedAt: &now}
+		if err := s.redeemService.CreateCode(ctx, receipt); err != nil {
+			return fmt.Errorf("record balance history: %w", err)
 		}
 	case redeemActionRedeem:
-		// Code exists but unused — skip creation, proceed to redeem
+		if err := s.redeemService.redeemRepo.Use(ctx, existing.ID, o.UserID); err != nil {
+			return fmt.Errorf("mark legacy payment receipt used: %w", err)
+		}
 	}
-	if _, err := s.redeemService.redeemForPaymentFulfillment(ctx, o.UserID, o.RechargeCode); err != nil {
-		return fmt.Errorf("redeem balance: %w", err)
+	if err := s.userRepo.UpdateBalance(ctx, o.UserID, o.Amount); err != nil {
+		return fmt.Errorf("credit order owner balance: %w", err)
 	}
-	if err := s.applyAffiliateRebateForOrder(ctx, o); err != nil {
-		return err
-	}
-	return s.markCompleted(ctx, o, lease, "RECHARGE_SUCCESS")
+	return nil
 }
 
 func (s *PaymentService) markCompleted(ctx context.Context, o *dbent.PaymentOrder, lease *paymentFulfillmentLease, auditAction string) error {
@@ -929,6 +994,38 @@ func (s *PaymentService) markFailed(ctx context.Context, oid int64, lease *payme
 	if c > 0 {
 		s.writeAuditLog(ctx, oid, "FULFILLMENT_FAILED", "system", map[string]any{"reason": r})
 	}
+}
+
+// RecoverPaidOrders retries recorded payments independently of provider callbacks.
+func (s *PaymentService) RecoverPaidOrders(ctx context.Context) error {
+	now := time.Now()
+	orders, err := s.entClient.PaymentOrder.Query().
+		Where(
+			paymentorder.PaidAtNotNil(),
+			paymentorder.OrderTypeIn(payment.OrderTypeBalance, payment.OrderTypeSubscription),
+			paymentorder.Or(
+				paymentorder.And(paymentorder.StatusEQ(OrderStatusPaid), paymentorder.UpdatedAtLTE(now.Add(-time.Minute))),
+				paymentorder.And(
+					paymentorder.StatusIn(OrderStatusRecharging, OrderStatusFailed),
+					paymentorder.UpdatedAtLTE(now.Add(-paymentFulfillmentLeaseDuration)),
+				),
+			),
+		).
+		Order(dbent.Asc(paymentorder.FieldUpdatedAt, paymentorder.FieldID)).
+		Limit(20).
+		All(ctx)
+	if err != nil {
+		return fmt.Errorf("find incomplete paid orders: %w", err)
+	}
+	for _, order := range orders {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if err := s.executeFulfillment(ctx, order.ID); err != nil {
+			slog.Warn("paid order recovery failed", "orderID", order.ID, "error", err)
+		}
+	}
+	return ctx.Err()
 }
 
 func (s *PaymentService) RetryFulfillment(ctx context.Context, oid int64) error {
