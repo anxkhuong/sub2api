@@ -375,7 +375,7 @@ describe('PaymentView subscription plan grid', () => {
 })
 
 describe('PaymentView recharge rate preview', () => {
-  it('quotes VietQR in VND and submits the original USD amount', async () => {
+  it('quotes VietQR in VND and submits the original USD amount', async ({ onTestFinished }) => {
     routeState.path = '/purchase'
     routeState.query = {}
     window.localStorage.clear()
@@ -397,6 +397,11 @@ describe('PaymentView recharge rate preview', () => {
     })
     const wrapper = shallowMount(PaymentView, {
       global: { stubs: { AppLayout: { template: '<div><slot /></div>' }, Teleport: true, Transition: false } },
+    })
+    onTestFinished(() => {
+      wrapper.unmount()
+      window.localStorage.removeItem(PAYMENT_RECOVERY_STORAGE_KEY)
+      createOrder.mockReset()
     })
     await flushPromises()
     const amount = wrapper.getComponent(AmountInput)
