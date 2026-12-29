@@ -158,7 +158,7 @@ func TestRateLimiterHonorsForwardedIPSnapshot(t *testing.T) {
 	router := gin.New()
 	// 模拟 SessionBindingContext：开启转发 IP 兼容模式快照
 	router.Use(func(c *gin.Context) {
-		ippkg.SetForwardedIPSettings(c, true, nil)
+		ippkg.SetTrustedClientIP(c, ippkg.ResolveClientIP(c, ippkg.CompileIPRules([]string{"127.0.0.1"}), []string{"X-Forwarded-For"}))
 		c.Next()
 	})
 	router.Use(limiter.Limit("fwd", 1, time.Second))

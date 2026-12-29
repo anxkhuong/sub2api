@@ -2,6 +2,7 @@ package middleware
 
 import (
 	"context"
+	"github.com/Wei-Shaw/sub2api/internal/config"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -237,6 +238,7 @@ func TestLogger_AccessLogUsesForwardedClientIPFromTrustedProxy(t *testing.T) {
 	if err := r.SetTrustedProxies([]string{"104.23.251.120"}); err != nil {
 		t.Fatalf("set trusted proxies: %v", err)
 	}
+	r.Use(SessionBindingContext(&config.Config{Server: config.ServerConfig{TrustedProxies: []string{"104.23.251.120"}}}))
 	r.Use(Logger())
 	r.GET("/api/test", func(c *gin.Context) {
 		c.Status(http.StatusOK)

@@ -43,6 +43,7 @@ services:
       # - ./config.yaml:/app/data/config.yaml
     environment:
       # Timo Worker / VietQR
+      - SERVER_TRUSTED_PROXIES=${SERVER_TRUSTED_PROXIES:-}
       - BANK_WEBHOOK_SITE_ID=${BANK_WEBHOOK_SITE_ID:-}
       - BANK_WEBHOOK_ORDER_PREFIX=${BANK_WEBHOOK_ORDER_PREFIX:-}
       - BANK_WEBHOOK_PUBLIC_KEY=${BANK_WEBHOOK_PUBLIC_KEY:-}

@@ -8,167 +8,52 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-const forwardedIPSettingsKey = "sub2api.forwarded_ip_settings"
+const trustedClientIPKey = "sub2api.trusted_client_ip"
 
-type forwardedIPSettings struct {
-	trustForwarded bool
-	headers        []string
-}
-
-// SetForwardedIPSettings snapshots the forwarded-IP mode and custom header list
-// for this request.
-func SetForwardedIPSettings(c *gin.Context, enabled bool, headers []string) {
-	if c == nil {
-		return
-	}
-	c.Set(forwardedIPSettingsKey, forwardedIPSettings{
-		trustForwarded: enabled,
-		headers:        append([]string(nil), headers...),
-	})
-}
-
-// SetLegacyForwardedIPTrust records whether raw forwarding headers override
-// Gin's server.trusted_proxies chain for this request.
-func SetLegacyForwardedIPTrust(c *gin.Context, enabled bool) {
-	SetForwardedIPSettings(c, enabled, nil)
-}
-
-func requestForwardedIPSettings(c *gin.Context) (forwardedIPSettings, bool) {
-	if c == nil {
-		return forwardedIPSettings{}, false
-	}
-	value, ok := c.Get(forwardedIPSettingsKey)
-	if !ok {
-		return forwardedIPSettings{}, false
-	}
-	settings, ok := value.(forwardedIPSettings)
-	return settings, ok
-}
-
-func requestUsesLegacyForwardedIPTrust(c *gin.Context) bool {
-	settings, ok := requestForwardedIPSettings(c)
-	return !ok || settings.trustForwarded
-}
-
-// GetClientIP resolves the client address using the legacy forwarding-header
-// precedence used before the trusted-proxy hardening. It remains the
-// compatibility path for request metadata and usage/error logs; security-
-// sensitive callers must use GetTrustedClientIP or GetSecurityClientIP.
-func GetClientIP(c *gin.Context) string {
+// ResolveClientIP trusts forwarding headers only when the immediate peer
+// belongs to the deployment's trusted proxy list. Walk a chain from the peer
+// side so earlier client-supplied values cannot override an appended address.
+func ResolveClientIP(c *gin.Context, proxies *CompiledIPRules, headers []string) string {
 	if c == nil {
 		return ""
 	}
-	if !requestUsesLegacyForwardedIPTrust(c) {
-		return GetTrustedClientIP(c)
+	peer := net.ParseIP(c.RemoteIP())
+	if peer == nil || !matchesCompiledRules(peer, proxies) {
+		return normalizeValidIP(c.Request.RemoteAddr)
 	}
-
-	settings, _ := requestForwardedIPSettings(c)
-	customIP, customFallback := resolveCustomForwardedClientIP(c, settings.headers)
-	if customIP != "" {
-		return customIP
-	}
-
-	// Preserve the historical precedence used by existing reverse-proxy
-	// deployments, while skipping an internal proxy address when a public XFF
-	// value is available. This covers Docker/Nginx setups that accidentally
-	// write the bridge address into X-Real-IP.
-	legacyIP, legacyFallback := resolveLegacyForwardedHeaderIP(c)
-	if legacyIP != "" {
-		return legacyIP
-	}
-	if customFallback != "" {
-		return customFallback
-	}
-	if legacyFallback != "" {
-		return legacyFallback
-	}
-	return normalizeIP(c.ClientIP())
-}
-
-func resolveCustomForwardedClientIP(c *gin.Context, headers []string) (string, string) {
-	if c == nil {
-		return "", ""
-	}
-	var fallback string
 	for _, header := range headers {
-		for _, value := range c.Request.Header.Values(header) {
-			for _, candidate := range strings.Split(value, ",") {
-				parsed := net.ParseIP(strings.TrimSpace(candidate))
-				if parsed == nil {
-					continue
-				}
-				normalized := parsed.String()
-				if isPrivateIP(normalized) {
-					if fallback == "" {
-						fallback = normalized
-					}
-					continue
-				}
-				return normalized, fallback
+		values := strings.Split(strings.Join(c.Request.Header.Values(header), ","), ",")
+		for i := len(values) - 1; i >= 0; i-- {
+			addr := net.ParseIP(strings.TrimSpace(values[i]))
+			if addr == nil {
+				break
+			}
+			if i == 0 || !matchesCompiledRules(addr, proxies) {
+				return addr.String()
 			}
 		}
 	}
-	return "", fallback
+	return peer.String()
 }
 
-func resolveLegacyForwardedHeaderIP(c *gin.Context) (string, string) {
-	var fallback string
-	if forwarded := normalizeValidIP(c.GetHeader("CF-Connecting-IP")); forwarded != "" {
-		fallback = forwarded
-		if !isPrivateIP(forwarded) {
-			return forwarded, fallback
-		}
-	}
-	if realIP := normalizeValidIP(c.GetHeader("X-Real-IP")); realIP != "" {
-		if fallback == "" {
-			fallback = realIP
-		}
-		if !isPrivateIP(realIP) {
-			return realIP, fallback
-		}
-	}
-	if xff := c.GetHeader("X-Forwarded-For"); xff != "" {
-		ips := strings.Split(xff, ",")
-		for _, candidate := range ips {
-			candidate = normalizeValidIP(candidate)
-			if candidate != "" && !isPrivateIP(candidate) {
-				return candidate, fallback
-			}
-		}
-		if fallback == "" {
-			for _, candidate := range ips {
-				if candidate = normalizeValidIP(candidate); candidate != "" {
-					fallback = candidate
-					break
-				}
-			}
-		}
-	}
-	return "", fallback
+// SetTrustedClientIP snapshots the resolved client address for the request.
+func SetTrustedClientIP(c *gin.Context, addr string) {
+	c.Set(trustedClientIPKey, addr)
 }
 
-// GetTrustedClientIP 从 Gin 的可信代理解析链提取客户端 IP。
-// 该方法依赖 gin.Engine.SetTrustedProxies 配置，不会优先直接信任原始转发头值。
-// 适用于 ACL / 风控等安全敏感场景。
+// GetClientIP uses the same trusted address for logging and security controls.
+func GetClientIP(c *gin.Context) string {
+	return GetTrustedClientIP(c)
+}
+
 func GetTrustedClientIP(c *gin.Context) string {
 	if c == nil {
 		return ""
 	}
-	return normalizeIP(c.ClientIP())
-}
-
-// GetSecurityClientIP returns the address used by security-sensitive paths.
-// When legacy forwarded-IP trust is enabled, raw forwarding headers take over
-// client-IP resolution. When disabled, Gin's server.trusted_proxies chain is
-// authoritative.
-func GetSecurityClientIP(c *gin.Context, trustForwarded bool) string {
-	if requestSettings, ok := requestForwardedIPSettings(c); ok {
-		trustForwarded = requestSettings.trustForwarded
+	if addr, ok := c.Get(trustedClientIPKey); ok {
+		return addr.(string)
 	}
-	if trustForwarded {
-		return GetClientIP(c)
-	}
-	return GetTrustedClientIP(c)
+	return normalizeValidIP(c.RemoteIP())
 }
 
 // normalizeIP 规范化 IP 地址，去除端口号和空格。
@@ -189,27 +74,6 @@ func normalizeValidIP(value string) string {
 		return ""
 	}
 	return parsed.String()
-}
-
-// privateNets contains the private/loopback ranges skipped while selecting a
-// public address from a legacy X-Forwarded-For chain.
-var privateNets []*net.IPNet
-
-func init() {
-	for _, cidr := range []string{
-		"10.0.0.0/8",
-		"172.16.0.0/12",
-		"192.168.0.0/16",
-		"127.0.0.0/8",
-		"::1/128",
-		"fc00::/7",
-	} {
-		_, block, err := net.ParseCIDR(cidr)
-		if err != nil {
-			panic("invalid CIDR: " + cidr)
-		}
-		privateNets = append(privateNets, block)
-	}
 }
 
 // CompiledIPRules 表示预编译的 IP 匹配规则。
@@ -261,19 +125,6 @@ func matchesCompiledRules(parsedIP net.IP, rules *CompiledIPRules) bool {
 	}
 	for _, ruleIP := range rules.IPs {
 		if parsedIP.Equal(ruleIP) {
-			return true
-		}
-	}
-	return false
-}
-
-func isPrivateIP(ipStr string) bool {
-	ip := net.ParseIP(ipStr)
-	if ip == nil {
-		return false
-	}
-	for _, block := range privateNets {
-		if block.Contains(ip) {
 			return true
 		}
 	}

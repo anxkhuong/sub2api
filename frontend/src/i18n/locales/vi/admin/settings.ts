@@ -321,13 +321,12 @@ export default {
         title: "Điều khiển truy cập IP phím ARI",
         description:
           "Chọn ứng dụng khách IP nào được sử dụng bởi nhà xuất bản/denylists, bản ghi kiểm tra quảng cáo quảng cáo, và tổ hợp IP/UA phiên chạy",
-        trustForwardedIp: "Địa chỉ IP của khách tin cậy",
-        trustForwardedIpHint:
-          "Bật theo mặc định để nâng cấp tương thích với máy phục vụ. Khi bật, « CF- Conction-IP » gốc, X- real-IP, hay X-Forwarded-Forwarded » (Các giá trị tương thích với máy phục vụ). Bật/ tắt nó để thực hiện chuỗi bổ sung Gin được cấu hình bởi máy phục vụ tin cậy. Chỉ hiệu lực chế độ khi nguồn không thể truy cập trực tiếp. Thay đổi phiên chạy IP đã có.",
-        forwardedClientIpHeaders: "Tiêu đề khách tự chọn",
-        forwardedClientIpHeadersHint: "Thêm các tên đĩa CDN hay máy ủy nhiệm cần kiểm tra trước khi có tên đầu đề sẵn sàng.",
-        forwardedClientIpHeadersPlaceholder: "Màu tiêu đề Y",
-        forwardedClientIpHeadersRiskHint: "Có thể đánh lừa đầu người thô này khi có thể truy cập trực tiếp.",
+        trustForwardedIp: "Bật header IP tùy chỉnh",
+        trustForwardedIpHint: "Chỉ nhận header từ proxy có trong server.trusted_proxies. Chuỗi X-Forwarded-For vẫn dùng danh sách proxy tin cậy khi tắt tùy chọn này.",
+        forwardedClientIpHeaders: "Header IP tùy chỉnh",
+        forwardedClientIpHeadersHint: "Kiểm tra theo thứ tự này trước X-Forwarded-For.",
+        forwardedClientIpHeadersPlaceholder: "X-Client-IP",
+        forwardedClientIpHeadersRiskHint: "Proxy tin cậy phải ghi đè các header này bằng địa chỉ IP đã xác minh.",
         forwardedClientIpHeaderInvalid: "Hãy nhập tên đầu trang HTTP hợp lệ.",
         forwardedClientIpHeadersLimit: "Nhiều nhất {max} Các tiêu đề khách hàng tự chọn được chấp nhận.",
         removeForwardedClientIpHeader: "Xóa {header}"

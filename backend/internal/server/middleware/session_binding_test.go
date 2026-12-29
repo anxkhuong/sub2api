@@ -24,12 +24,12 @@ func TestSessionBindingContextFollowsForwardedIPSwitch(t *testing.T) {
 		trustedProxies []string
 		wantIP         string
 	}{
-		{name: "enabled switch takes over raw headers", trustForwarded: true, wantIP: "1.2.3.4"},
+		{name: "enabled switch still ignores untrusted headers", trustForwarded: true, wantIP: "127.0.0.1"},
 		{name: "disabled switch ignores untrusted headers", trustForwarded: false, wantIP: "127.0.0.1"},
 		{name: "disabled switch uses configured Gin proxy", trustForwarded: false, trustedProxies: []string{"127.0.0.1"}, wantIP: "1.2.3.4"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			cfg := &config.Config{}
+			cfg := &config.Config{Server: config.ServerConfig{TrustedProxies: tc.trustedProxies}}
 			cfg.SetTrustForwardedIPForAPIKeyACL(tc.trustForwarded)
 
 			r := gin.New()
@@ -47,7 +47,7 @@ func TestSessionBindingContextFollowsForwardedIPSwitch(t *testing.T) {
 			w := httptest.NewRecorder()
 			req := httptest.NewRequest("GET", "/t", nil)
 			req.RemoteAddr = "127.0.0.1:54321"
-			req.Header.Set("X-Real-IP", "1.2.3.4")
+			req.Header.Set("X-Forwarded-For", "1.2.3.4")
 			req.Header.Set("User-Agent", "test-agent")
 			r.ServeHTTP(w, req)
 
@@ -59,7 +59,7 @@ func TestSessionBindingContextFollowsForwardedIPSwitch(t *testing.T) {
 func TestSessionBindingContextSnapshotsForwardedModeAndHeaders(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
-	cfg := &config.Config{}
+	cfg := &config.Config{Server: config.ServerConfig{TrustedProxies: []string{"9.9.9.9"}}}
 	cfg.SetForwardedClientIPSettings(true, []string{"X-Initial-IP"})
 
 	r := gin.New()
@@ -71,7 +71,7 @@ func TestSessionBindingContextSnapshotsForwardedModeAndHeaders(t *testing.T) {
 		require.Equal(t, "1.2.3.4", binding.IP)
 
 		cfg.SetForwardedClientIPSettings(false, []string{"X-Changed-IP"})
-		require.Equal(t, "1.2.3.4", ip.GetSecurityClientIP(c, false))
+		require.Equal(t, "1.2.3.4", ip.GetTrustedClientIP(c))
 		c.Status(200)
 	})
 
@@ -120,7 +120,7 @@ func TestSecurityClientIPFallsBackWithoutInjectedBinding(t *testing.T) {
 	w := httptest.NewRecorder()
 	req := httptest.NewRequest("GET", "/t", nil)
 	req.RemoteAddr = "9.9.9.9:12345"
-	req.Header.Set("X-Real-IP", "1.2.3.4")
+	req.Header.Set("X-Forwarded-For", "1.2.3.4")
 	r.ServeHTTP(w, req)
 
 	require.Equal(t, 200, w.Code)
@@ -130,7 +130,7 @@ func TestSecurityClientIPFallsBackWithoutInjectedBinding(t *testing.T) {
 func TestRequestSessionBindingPrefersInjectedBinding(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
-	cfg := &config.Config{}
+	cfg := &config.Config{Server: config.ServerConfig{TrustedProxies: []string{"127.0.0.1"}}}
 	cfg.SetTrustForwardedIPForAPIKeyACL(true)
 
 	r := gin.New()
@@ -145,7 +145,7 @@ func TestRequestSessionBindingPrefersInjectedBinding(t *testing.T) {
 	w := httptest.NewRecorder()
 	req := httptest.NewRequest("GET", "/t", nil)
 	req.RemoteAddr = "127.0.0.1:54321"
-	req.Header.Set("X-Real-IP", "1.2.3.4")
+	req.Header.Set("X-Forwarded-For", "1.2.3.4")
 	req.Header.Set("User-Agent", "test-agent")
 	r.ServeHTTP(w, req)
 
