@@ -20,7 +20,6 @@ import (
 	"github.com/Wei-Shaw/sub2api/ent/pendingauthsession"
 	dbuser "github.com/Wei-Shaw/sub2api/ent/user"
 	"github.com/Wei-Shaw/sub2api/internal/config"
-	servermiddleware "github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/gin-gonic/gin"
 	"github.com/golang-jwt/jwt/v5"
@@ -134,57 +133,13 @@ func buildRSAJWK(kid string, pub *rsa.PublicKey) oidcJWK {
 	}
 }
 
-func TestOIDCOAuthBindStartRedirectsAndSetsBindCookies(t *testing.T) {
-	handler := newOIDCOAuthTestHandler(t, false, config.OIDCConnectConfig{
-		Enabled:              true,
-		ClientID:             "oidc-client",
-		ClientSecret:         "oidc-secret",
-		IssuerURL:            "https://issuer.example.com",
-		AuthorizeURL:         "https://issuer.example.com/oauth/authorize",
-		TokenURL:             "https://issuer.example.com/oauth/token",
-		UserInfoURL:          "https://issuer.example.com/oauth/userinfo",
-		JWKSURL:              "https://issuer.example.com/oauth/jwks",
-		Scopes:               "openid profile email",
-		RedirectURL:          "https://api.example.com/api/v1/auth/oauth/oidc/callback",
-		FrontendRedirectURL:  "/auth/oidc/callback",
-		TokenAuthMethod:      "client_secret_post",
-		UsePKCE:              true,
-		ValidateIDToken:      true,
-		AllowedSigningAlgs:   "RS256",
-		ClockSkewSeconds:     120,
-		RequireEmailVerified: false,
-	})
-
-	recorder := httptest.NewRecorder()
-	c, _ := gin.CreateTestContext(recorder)
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/auth/oauth/oidc/bind/start?intent=bind_current_user&redirect=/settings/connections", nil)
-	c.Request = req
-	c.Set(string(servermiddleware.ContextKeyUser), servermiddleware.AuthSubject{UserID: 84})
-
-	handler.OIDCOAuthStart(c)
-
-	require.Equal(t, http.StatusFound, recorder.Code)
-	location := recorder.Header().Get("Location")
-	require.Contains(t, location, "issuer.example.com/oauth/authorize")
-	require.Contains(t, location, "client_id=oidc-client")
-	require.Contains(t, location, "nonce=")
-
-	cookies := recorder.Result().Cookies()
-	require.NotNil(t, findCookie(cookies, oidcOAuthStateCookieName))
-	require.NotNil(t, findCookie(cookies, oidcOAuthRedirectCookie))
-	require.NotNil(t, findCookie(cookies, oidcOAuthVerifierCookie))
-	require.NotNil(t, findCookie(cookies, oidcOAuthNonceCookie))
-	require.NotNil(t, findCookie(cookies, oauthPendingBrowserCookieName))
-
-	intentCookie := findCookie(cookies, oidcOAuthIntentCookieName)
-	require.NotNil(t, intentCookie)
-	require.Equal(t, oauthIntentBindCurrentUser, decodeCookieValueForTest(t, intentCookie.Value))
-
-	bindCookie := findCookie(cookies, oidcOAuthBindUserCookieName)
-	require.NotNil(t, bindCookie)
-	userID, err := parseOAuthBindUserCookieValue(decodeCookieValueForTest(t, bindCookie.Value), "test-secret")
-	require.NoError(t, err)
-	require.Equal(t, int64(84), userID)
+func TestOIDCOAuthBindStartRequiresReauthenticatedRoute(t *testing.T) {
+	rec := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(rec)
+	c.Request = httptest.NewRequest(http.MethodGet, "/api/v1/auth/oauth/oidc/start?intent=bind_current_user", nil)
+	(&AuthHandler{}).OIDCOAuthStart(c)
+	require.Equal(t, http.StatusUnauthorized, rec.Code)
+	require.Empty(t, rec.Result().Cookies())
 }
 
 func TestOIDCOAuthStartOmitsPKCEAndNonceWhenDisabled(t *testing.T) {
@@ -583,7 +538,7 @@ func TestOIDCOAuthCallbackCreatesBindPendingSessionForCurrentUser(t *testing.T) 
 	req.AddCookie(encodedCookie(oidcOAuthVerifierCookie, "verifier-bind"))
 	req.AddCookie(encodedCookie(oidcOAuthNonceCookie, "nonce-oidc-subject-bind"))
 	req.AddCookie(encodedCookie(oidcOAuthIntentCookieName, oauthIntentBindCurrentUser))
-	req.AddCookie(encodedCookie(oidcOAuthBindUserCookieName, buildEncodedOAuthBindUserCookie(t, currentUser.ID, "test-secret")))
+	req.AddCookie(encodedCookie(oidcOAuthBindUserCookieName, createTestOAuthBindGrant(t, handler, currentUser.ID, "oidc", req.URL.Query().Get("state"))))
 	req.AddCookie(encodedCookie(oauthPendingBrowserCookieName, "browser-bind"))
 	c.Request = req
 

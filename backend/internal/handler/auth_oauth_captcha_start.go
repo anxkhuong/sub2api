@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"strings"
 
+	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/ip"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/response"
 	"github.com/Wei-Shaw/sub2api/internal/service"
@@ -22,8 +23,13 @@ type oauthStartResponse struct {
 }
 
 func (h *AuthHandler) requireActionCaptchaForOAuthLoginStart(c *gin.Context) bool {
-	if strings.HasSuffix(strings.TrimRight(c.Request.URL.Path, "/"), "/bind/start") {
+	if c.GetBool(oauthBindingVerifiedKey) {
 		return true
+	}
+	if normalizeOAuthIntent(c.Query("intent")) == oauthIntentBindCurrentUser ||
+		strings.HasSuffix(strings.TrimRight(c.Request.URL.Path, "/"), "/bind/start") {
+		response.ErrorFrom(c, infraerrors.Unauthorized("OAUTH_BIND_REAUTH_REQUIRED", "Confirm your identity before linking a sign-in method"))
+		return false
 	}
 
 	var req oauthStartCaptchaRequest

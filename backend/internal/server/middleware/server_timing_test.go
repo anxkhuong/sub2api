@@ -98,7 +98,7 @@ func TestIsUserTimingPath(t *testing.T) {
 	}{
 		{"/api/v1/auth/me", true},
 		{"/api/v1/auth/revoke-all-sessions", true},
-		{"/api/v1/auth/oauth/bind-token", true},
+		{"/api/v1/auth/oauth/binding/start", true},
 		{"/api/v1/auth/login", false},
 		{"/api/v1/user", true},
 		{"/api/v1/user/profile", true},

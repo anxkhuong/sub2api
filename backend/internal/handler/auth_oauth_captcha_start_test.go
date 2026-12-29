@@ -95,7 +95,7 @@ func TestOAuthStartGetRejectsAnonymousLoginWhenTencentEnabledWithoutSideEffects(
 			handler, verifier := newOAuthCaptchaTestHandler(true)
 			recorder := httptest.NewRecorder()
 			c, _ := gin.CreateTestContext(recorder)
-			c.Request = httptest.NewRequest(http.MethodGet, "/api/v1/auth/oauth/"+provider+"/start?intent=bind_current_user", nil)
+			c.Request = httptest.NewRequest(http.MethodGet, "/api/v1/auth/oauth/"+provider+"/start", nil)
 
 			start(handler, c)
 
@@ -151,15 +151,19 @@ func TestOAuthStartPostRequiresTencentProofWhenEnabled(t *testing.T) {
 	}
 }
 
-func TestOAuthBindingPathRemainsOutsideTencentGate(t *testing.T) {
+func TestOAuthBindingRequiresVerifiedStartBeforeSkippingCaptcha(t *testing.T) {
 	gin.SetMode(gin.TestMode)
-	handler := &AuthHandler{}
-	recorder := httptest.NewRecorder()
-	c, _ := gin.CreateTestContext(recorder)
-	c.Request = httptest.NewRequest(http.MethodGet, "/api/v1/auth/oauth/oidc/bind/start", nil)
+	for _, path := range []string{"/api/v1/auth/oauth/oidc/bind/start", "/api/v1/auth/oauth/oidc/start?intent=bind_current_user"} {
+		handler := &AuthHandler{}
+		recorder := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(recorder)
+		c.Request = httptest.NewRequest(http.MethodGet, path, nil)
 
-	require.True(t, handler.requireActionCaptchaForOAuthLoginStart(c))
-	require.Equal(t, http.StatusOK, recorder.Code)
+		require.False(t, handler.requireActionCaptchaForOAuthLoginStart(c))
+		require.Equal(t, http.StatusUnauthorized, recorder.Code)
+		require.Contains(t, recorder.Body.String(), "OAUTH_BIND_REAUTH_REQUIRED")
+		require.Empty(t, recorder.Header().Values("Set-Cookie"))
+	}
 }
 
 func TestOAuthStartGetRemainsCompatibleWhenTencentDisabled(t *testing.T) {

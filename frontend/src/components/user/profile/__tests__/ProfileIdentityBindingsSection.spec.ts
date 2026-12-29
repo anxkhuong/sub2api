@@ -2,15 +2,12 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import ProfileIdentityBindingsSection from '@/components/user/profile/ProfileIdentityBindingsSection.vue'
+import OAuthBindingDialog from '@/components/auth/OAuthBindingDialog.vue'
 import { useAppStore, useAuthStore } from '@/stores'
 import type { User } from '@/types'
 
 const routeState = vi.hoisted(() => ({
   fullPath: '/profile',
-}))
-
-const locationState = vi.hoisted(() => ({
-  current: { href: 'http://localhost/profile' } as { href: string },
 }))
 
 let pinia: ReturnType<typeof createPinia>
@@ -107,11 +104,6 @@ describe('ProfileIdentityBindingsSection', () => {
     pinia = createPinia()
     setActivePinia(pinia)
     routeState.fullPath = '/profile'
-    locationState.current = { href: 'http://localhost/profile' }
-    Object.defineProperty(window, 'location', {
-      configurable: true,
-      value: locationState.current,
-    })
     Object.defineProperty(window.navigator, 'userAgent', {
       configurable: true,
       value: 'Mozilla/5.0',
@@ -177,10 +169,9 @@ describe('ProfileIdentityBindingsSection', () => {
 
     await wrapper.get('[data-testid="profile-binding-wechat-action"]').trigger('click')
 
-    expect(locationState.current.href).toContain('/api/v1/auth/oauth/wechat/bind/start?')
-    expect(locationState.current.href).toContain('mode=open')
-    expect(locationState.current.href).toContain('intent=bind_current_user')
-    expect(locationState.current.href).toContain('redirect=%2Fprofile')
+    expect(wrapper.getComponent(OAuthBindingDialog).props()).toMatchObject({
+      provider: 'wechat', wechatMode: 'open', redirectTo: '/profile',
+    })
   })
 
   it('hides the WeChat bind action outside the WeChat browser when only mp mode is configured', () => {
@@ -232,10 +223,9 @@ describe('ProfileIdentityBindingsSection', () => {
 
     await wrapper.get('[data-testid="profile-binding-wechat-action"]').trigger('click')
 
-    expect(locationState.current.href).toContain('/api/v1/auth/oauth/wechat/bind/start?')
-    expect(locationState.current.href).toContain('mode=open')
-    expect(locationState.current.href).toContain('intent=bind_current_user')
-    expect(locationState.current.href).toContain('redirect=%2Fprofile')
+    expect(wrapper.getComponent(OAuthBindingDialog).props()).toMatchObject({
+      provider: 'wechat', wechatMode: 'open', redirectTo: '/profile',
+    })
   })
 
   it('uses explicit cached WeChat capabilities and ignores legacy prop fallbacks', () => {

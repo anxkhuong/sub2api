@@ -1,17 +1,45 @@
 package handler
 
 import (
+	"database/sql"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
 	"testing"
 
+	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
+	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 )
 
-func buildEncodedOAuthBindUserCookie(t *testing.T, userID int64, secret string) string {
+func createOAuthTestUserAvatarTable(t *testing.T, db *sql.DB) {
 	t.Helper()
-	value, err := buildOAuthBindUserCookieValue(userID, secret)
+	_, err := db.Exec(`
+CREATE TABLE IF NOT EXISTS user_avatars (
+	user_id INTEGER PRIMARY KEY,
+	storage_provider TEXT NOT NULL,
+	storage_key TEXT NOT NULL DEFAULT '',
+	url TEXT NOT NULL,
+	content_type TEXT NOT NULL DEFAULT '',
+	byte_size INTEGER NOT NULL DEFAULT 0,
+	sha256 TEXT NOT NULL DEFAULT '',
+	updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+)`)
+	require.NoError(t, err)
+}
+
+func createTestOAuthBindGrant(t *testing.T, handler *AuthHandler, userID int64, provider, state string) string {
+	t.Helper()
+	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+	c.Request = httptest.NewRequest(http.MethodPost, "/", nil)
+	user, err := handler.userService.GetByID(c.Request.Context(), userID)
+	require.NoError(t, err)
+	c.Set(string(middleware.ContextKeyUser), middleware.AuthSubject{UserID: userID})
+	c.Set(oauthBindingVerifiedKey, true)
+	c.Set(oauthBindingProviderKey, provider)
+	c.Set(oauthBindingGrantKey, strconv.FormatInt(user.TokenVersion, 10))
+	value, err := handler.buildOAuthBindUserCookieFromContext(c, state)
 	require.NoError(t, err)
 	return value
 }

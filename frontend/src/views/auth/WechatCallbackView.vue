@@ -313,10 +313,18 @@
       </transition>
     </div>
   </AuthLayout>
+  <OAuthBindingDialog
+    v-if="showBindingVerification"
+    provider="wechat"
+    :redirect-to="resolveRedirectTarget()"
+    :wechat-mode="resolveRequestedWeChatOAuthMode()"
+    @close="showBindingVerification = false"
+  />
 </template>
 
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
+import OAuthBindingDialog from '@/components/auth/OAuthBindingDialog.vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { AuthLayout } from '@/components/layout'
@@ -333,7 +341,6 @@ import {
   getOAuthCompletionKind,
   isOAuthLoginCompletion,
   login2FA,
-  prepareOAuthBindAccessTokenCookie,
   persistOAuthTokenContext,
   resolveWeChatOAuthStartStrict,
   type OAuthAdoptionDecision,
@@ -348,6 +355,7 @@ import {
 
 const route = useRoute()
 const router = useRouter()
+const showBindingVerification = ref(false)
 const { t } = useI18n()
 
 const authStore = useAuthStore()
@@ -549,22 +557,6 @@ function resolveRedirectTarget(): string {
   )
 }
 
-function resolveWeChatStartURL(intent: 'bind_current_user' | 'adopt_existing_user_by_email'): string | null {
-  const apiBase = (import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api/v1'
-  const normalized = apiBase.replace(/\/$/, '')
-  const mode = resolveRequestedWeChatOAuthMode()
-  if (!mode) {
-    return null
-  }
-  const params = new URLSearchParams({
-    mode,
-    redirect: resolveRedirectTarget(),
-    intent,
-  })
-
-  return `${normalized}/auth/oauth/wechat/bind/start?${params.toString()}`
-}
-
 function buildExistingAccountResumePath(): string | null {
   const mode = resolveRequestedWeChatOAuthMode()
   if (!mode) {
@@ -612,18 +604,13 @@ async function handleBindCurrentAccount() {
     ? resolveWeChatOAuthUnavailableMessage()
     : ''
 
-  const startURL = resolveWeChatStartURL('bind_current_user')
-  if (!startURL) {
+  if (!resolveRequestedWeChatOAuthMode()) {
     errorMessage.value = unavailableMessage || resolveWeChatOAuthUnavailableMessage()
     return
   }
 
-  try {
-    await prepareOAuthBindAccessTokenCookie()
-    window.location.href = startURL
-  } catch (e: unknown) {
-    errorMessage.value = getRequestErrorMessage(e, t('auth.loginFailed'))
-  }
+  isProcessing.value = false
+  showBindingVerification.value = true
 }
 
 async function handleExistingAccountBinding() {
@@ -971,6 +958,7 @@ async function handleSubmitTotpChallenge() {
       totp_code: code
     })
     persistOAuthTokenContext(completion)
+    persistOAuthTokenContext(completion)
     await authStore.setToken(completion.access_token)
     clearAllAffiliateReferralCodes()
     appStore.showSuccess(t('auth.loginSuccess'))
@@ -1030,6 +1018,13 @@ onMounted(async () => {
   )
 
   try {
+    const totpToken = params.get('temp_token')
+    if (params.get('requires_2fa') === 'true' && totpToken) {
+      redirectTo.value = redirect
+      window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search)
+      applyTotpChallenge({ requires_2fa: true, temp_token: totpToken, user_email_masked: params.get('user_email_masked') || '' })
+      return
+    }
     if (legacyLogin) {
       persistOAuthTokenContext(legacyLogin)
       await authStore.setToken(legacyLogin.access_token)

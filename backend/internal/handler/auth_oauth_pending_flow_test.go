@@ -8,6 +8,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -273,6 +274,8 @@ func TestExchangePendingOAuthCompletionBindCurrentUserPreviewThenFinalizeBindsId
 		Save(ctx)
 	require.NoError(t, err)
 
+	verifiedUser, err := handler.userService.GetByID(ctx, userEntity.ID)
+	require.NoError(t, err)
 	session, err := client.PendingAuthSession.Create().
 		SetSessionToken("bind-pending-session-token").
 		SetIntent("bind_current_user").
@@ -288,6 +291,7 @@ func TestExchangePendingOAuthCompletionBindCurrentUserPreviewThenFinalizeBindsId
 			"suggested_avatar_url":   "https://cdn.example/bound.png",
 		}).
 		SetLocalFlowState(map[string]any{
+			oauthBindingVerifiedKey: strconv.FormatInt(verifiedUser.TokenVersion, 10),
 			oauthCompletionResponseKey: map[string]any{
 				"access_token": "access-token",
 				"redirect":     "/settings/profile",
@@ -408,6 +412,8 @@ func TestExchangePendingOAuthCompletionBindCurrentUserOwnershipConflict(t *testi
 		Save(ctx)
 	require.NoError(t, err)
 
+	verifiedUser, err := handler.userService.GetByID(ctx, targetUser.ID)
+	require.NoError(t, err)
 	session, err := client.PendingAuthSession.Create().
 		SetSessionToken("bind-conflict-session-token").
 		SetIntent("bind_current_user").
@@ -422,6 +428,7 @@ func TestExchangePendingOAuthCompletionBindCurrentUserOwnershipConflict(t *testi
 			"suggested_avatar_url":   "https://cdn.example/conflict.png",
 		}).
 		SetLocalFlowState(map[string]any{
+			oauthBindingVerifiedKey: strconv.FormatInt(verifiedUser.TokenVersion, 10),
 			oauthCompletionResponseKey: map[string]any{
 				"access_token": "access-token",
 			},
@@ -2264,6 +2271,26 @@ func TestResolvePendingOAuthTargetUserIDNormalizesLegacySpacingAndCase(t *testin
 	require.Equal(t, existingUser.ID, resolvedUserID)
 }
 
+func TestOAuthLoginDoesNotIssueTokensBeforeEnrolledTOTP(t *testing.T) {
+	cache := &oauthPendingFlowTotpCacheStub{}
+	handler, _ := newOAuthPendingFlowTestHandlerWithDependencies(t, oauthPendingFlowTestHandlerOptions{
+		settingValues: map[string]string{service.SettingKeyTotpEnabled: "false"},
+		totpCache:     cache,
+		totpEncryptor: oauthPendingFlowTotpEncryptorStub{},
+	})
+	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+	c.Request = httptest.NewRequest(http.MethodGet, "/oauth/callback", nil)
+	user := &service.User{ID: 23, Email: "oauth-test@example.com", Status: service.StatusActive, TotpEnabled: true}
+	result, err := handler.oauthLoginCompletion(c, user)
+	require.NoError(t, err)
+	require.Equal(t, true, result["requires_2fa"])
+	require.NotContains(t, result, "access_token")
+	require.NotContains(t, result, "refresh_token")
+	challenge, err := cache.GetLoginSession(c.Request.Context(), result["temp_token"].(string))
+	require.NoError(t, err)
+	require.Equal(t, user.ID, challenge.UserID)
+}
+
 func TestBindOIDCOAuthLoginReturns2FAChallengeWhenUserHasTotp(t *testing.T) {
 	totpCache := &oauthPendingFlowTotpCacheStub{}
 	handler, client := newOAuthPendingFlowTestHandlerWithDependencies(t, oauthPendingFlowTestHandlerOptions{
@@ -2548,18 +2575,7 @@ CREATE TABLE IF NOT EXISTS user_provider_default_grants (
 	UNIQUE(user_id, provider_type, grant_reason)
 )`)
 	require.NoError(t, err)
-	_, err = db.Exec(`
-CREATE TABLE IF NOT EXISTS user_avatars (
-	user_id INTEGER PRIMARY KEY,
-	storage_provider TEXT NOT NULL,
-	storage_key TEXT NOT NULL DEFAULT '',
-	url TEXT NOT NULL,
-	content_type TEXT NOT NULL DEFAULT '',
-	byte_size INTEGER NOT NULL DEFAULT 0,
-	sha256 TEXT NOT NULL DEFAULT '',
-	updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
-)`)
-	require.NoError(t, err)
+	createOAuthTestUserAvatarTable(t, db)
 	_, err = db.Exec(`
 CREATE TABLE IF NOT EXISTS user_affiliates (
 	user_id INTEGER PRIMARY KEY,

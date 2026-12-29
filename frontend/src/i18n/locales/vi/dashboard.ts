@@ -967,6 +967,9 @@ export default {
       emptyDeleteHint: "Avatar đã trống rỗng rồi.",
     },
     authBindings: {
+      verifyBinding: 'Xác minh danh tính',
+      verifyBindingHint: 'Nhập mã từ ứng dụng xác thực nếu đã bật xác thực hai bước. Nếu chưa bật, nhập mật khẩu hiện tại.',
+      authenticatorCode: 'Mã xác thực',
       title: "Các phương pháp đã kết nối đã ký",
       description: "Xem các tổ hợp hiện thời và kết nối một nhà cung cấp khác đến tài khoản này.",
       bindAction: "Buộc {providerName}",

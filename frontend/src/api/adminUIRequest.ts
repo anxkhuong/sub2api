@@ -45,7 +45,7 @@ export function isUserTimingAPIPath(requestURL: string): boolean {
   if (
     path === '/auth/me' ||
     path === '/auth/revoke-all-sessions' ||
-    path === '/auth/oauth/bind-token'
+    path === '/auth/oauth/binding/start'
   ) {
     return true
   }

@@ -2,8 +2,6 @@ package handler
 
 import (
 	"context"
-	"crypto/hmac"
-	"crypto/sha256"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -117,7 +115,7 @@ func (h *AuthHandler) LinuxDoOAuthStart(c *gin.Context) {
 	setOAuthPendingBrowserCookie(c, browserSessionKey, secureCookie)
 	clearOAuthPendingSessionCookie(c, secureCookie)
 	if intent == oauthIntentBindCurrentUser {
-		bindCookieValue, err := h.buildOAuthBindUserCookieFromContext(c)
+		bindCookieValue, err := h.buildOAuthBindUserCookieFromContext(c, state)
 		if err != nil {
 			response.ErrorFrom(c, err)
 			return
@@ -334,7 +332,7 @@ func (h *AuthHandler) LinuxDoOAuthCallback(c *gin.Context) {
 			redirectOAuthError(c, frontendCallback, "session_error", infraerrors.Reason(err), infraerrors.Message(err))
 			return
 		}
-		tokenPair, user, err := h.authService.LoginOrRegisterOAuthWithTokenPairAndPromoCode(
+		user, err := h.authService.ResolveOAuthUser(
 			c.Request.Context(),
 			email,
 			username,
@@ -365,10 +363,9 @@ func (h *AuthHandler) LinuxDoOAuthCallback(c *gin.Context) {
 				redirectOAuthError(c, frontendCallback, "session_error", "failed to bind oauth identity", "")
 				return
 			}
-			h.authService.RecordSuccessfulLogin(c.Request.Context(), user.ID)
 			clearOAuthPendingSessionCookie(c, secureCookie)
 			clearOAuthPendingBrowserCookie(c, secureCookie)
-			redirectOAuthTokenPair(c, frontendCallback, tokenPair, redirectTo)
+			h.redirectOAuthLoginCompletion(c, user, frontendCallback, redirectTo)
 			return
 		}
 		if !errors.Is(err, service.ErrOAuthInvitationRequired) {
@@ -587,7 +584,7 @@ func (h *AuthHandler) CompleteLinuxDoOAuthRegistration(c *gin.Context) {
 		response.ErrorFrom(c, err)
 		return
 	}
-	tokenPair, user, err := h.authService.LoginOrRegisterOAuthWithTokenPairAndPromoCode(
+	user, err := h.authService.ResolveOAuthUser(
 		c.Request.Context(),
 		email,
 		username,
@@ -604,16 +601,10 @@ func (h *AuthHandler) CompleteLinuxDoOAuthRegistration(c *gin.Context) {
 		respondPendingOAuthBindingApplyError(c, err)
 		return
 	}
-	h.authService.RecordSuccessfulLogin(c.Request.Context(), user.ID)
 	clearOAuthPendingSessionCookie(c, secureCookie)
 	clearOAuthPendingBrowserCookie(c, secureCookie)
 
-	c.JSON(http.StatusOK, gin.H{
-		"access_token":  tokenPair.AccessToken,
-		"refresh_token": tokenPair.RefreshToken,
-		"expires_in":    tokenPair.ExpiresIn,
-		"token_type":    "Bearer",
-	})
+	h.respondOAuthLoginCompletion(c, user)
 }
 
 func (h *AuthHandler) getLinuxDoOAuthConfig(ctx context.Context) (config.LinuxDoConnectConfig, error) {
@@ -1073,18 +1064,6 @@ func clearOAuthBindAccessTokenCookie(c *gin.Context, secure bool) {
 	})
 }
 
-func setOAuthBindAccessTokenCookie(c *gin.Context, token string, secure bool) {
-	http.SetCookie(c.Writer, &http.Cookie{
-		Name:     oauthBindAccessTokenCookieName,
-		Value:    url.QueryEscape(strings.TrimSpace(token)),
-		Path:     oauthBindAccessTokenCookiePath,
-		MaxAge:   linuxDoOAuthCookieMaxAgeSec,
-		HttpOnly: true,
-		Secure:   secure,
-		SameSite: http.SameSiteLaxMode,
-	})
-}
-
 func truncateFragmentValue(value string) string {
 	value = strings.TrimSpace(value)
 	if value == "" {
@@ -1155,68 +1134,27 @@ func normalizeOAuthIntent(raw string) string {
 	}
 }
 
-func (h *AuthHandler) buildOAuthBindUserCookieFromContext(c *gin.Context) (string, error) {
-	userID, err := h.resolveOAuthBindTargetUserID(c)
-	if err != nil || userID == nil || *userID <= 0 {
-		return "", infraerrors.Unauthorized("UNAUTHORIZED", "authentication required")
+func (h *AuthHandler) buildOAuthBindUserCookieFromContext(c *gin.Context, state string) (string, error) {
+	subject, ok := servermiddleware.GetAuthSubjectFromContext(c)
+	if !ok || !c.GetBool(oauthBindingVerifiedKey) {
+		return "", infraerrors.Unauthorized("OAUTH_BIND_REAUTH_REQUIRED", "Confirm your identity before linking a sign-in method")
 	}
-	return buildOAuthBindUserCookieValue(*userID, h.oauthBindCookieSecret())
-}
-
-func (h *AuthHandler) PrepareOAuthBindAccessTokenCookie(c *gin.Context) {
-	const bearerPrefix = "Bearer "
-
-	authHeader := strings.TrimSpace(c.GetHeader("Authorization"))
-	if !strings.HasPrefix(strings.ToLower(authHeader), strings.ToLower(bearerPrefix)) {
-		response.ErrorFrom(c, infraerrors.Unauthorized("UNAUTHORIZED", "authentication required"))
-		return
-	}
-
-	token := strings.TrimSpace(authHeader[len(bearerPrefix):])
-	if token == "" {
-		response.ErrorFrom(c, infraerrors.Unauthorized("UNAUTHORIZED", "authentication required"))
-		return
-	}
-
-	setOAuthBindAccessTokenCookie(c, token, isRequestHTTPS(c))
-	c.Status(http.StatusNoContent)
-	c.Writer.WriteHeaderNow()
-}
-
-func (h *AuthHandler) resolveOAuthBindTargetUserID(c *gin.Context) (*int64, error) {
-	if subject, ok := servermiddleware.GetAuthSubjectFromContext(c); ok && subject.UserID > 0 {
-		return &subject.UserID, nil
-	}
-	if h == nil || h.authService == nil || h.userService == nil {
-		return nil, service.ErrInvalidToken
-	}
-
-	ck, err := c.Request.Cookie(oauthBindAccessTokenCookieName)
-	clearOAuthBindAccessTokenCookie(c, isRequestHTTPS(c))
+	provider := c.GetString(oauthBindingProviderKey)
+	svc, err := h.pendingIdentityService()
 	if err != nil {
-		return nil, err
+		return "", err
 	}
-
-	tokenString, err := url.QueryUnescape(strings.TrimSpace(ck.Value))
+	grant, err := svc.CreatePendingSession(c.Request.Context(), service.CreatePendingAuthSessionInput{
+		Intent:       oauthIntentBindCurrentUser,
+		Identity:     service.PendingAuthIdentityKey{ProviderType: provider, ProviderKey: "binding_grant", ProviderSubject: state},
+		TargetUserID: &subject.UserID, BrowserSessionKey: state,
+		ExpiresAt:      time.Now().Add(10 * time.Minute),
+		LocalFlowState: map[string]any{oauthBindingGrantKey: c.GetString(oauthBindingGrantKey)},
+	})
 	if err != nil {
-		return nil, err
+		return "", err
 	}
-	if tokenString == "" {
-		return nil, service.ErrInvalidToken
-	}
-
-	claims, err := h.authService.ValidateToken(tokenString)
-	if err != nil {
-		return nil, err
-	}
-	user, err := h.userService.GetByID(c.Request.Context(), claims.UserID)
-	if err != nil {
-		return nil, err
-	}
-	if user == nil || !user.IsActive() || claims.TokenVersion != user.TokenVersion {
-		return nil, service.ErrInvalidToken
-	}
-	return &user.ID, nil
+	return grant.SessionToken, nil
 }
 
 func (h *AuthHandler) readOAuthBindUserIDFromCookie(c *gin.Context, cookieName string) (int64, error) {
@@ -1224,46 +1162,34 @@ func (h *AuthHandler) readOAuthBindUserIDFromCookie(c *gin.Context, cookieName s
 	if err != nil {
 		return 0, err
 	}
-	return parseOAuthBindUserCookieValue(value, h.oauthBindCookieSecret())
-}
-
-func (h *AuthHandler) oauthBindCookieSecret() string {
-	if h == nil || h.cfg == nil {
-		return ""
+	svc, err := h.pendingIdentityService()
+	if err != nil {
+		return 0, err
 	}
-	return strings.TrimSpace(h.cfg.JWT.Secret)
-}
-
-func buildOAuthBindUserCookieValue(userID int64, secret string) (string, error) {
-	secret = strings.TrimSpace(secret)
-	if userID <= 0 || secret == "" {
-		return "", errors.New("invalid oauth bind cookie input")
+	ctx := c.Request.Context()
+	state := c.Query("state")
+	grant, err := svc.GetBrowserSession(ctx, value, state)
+	if err != nil {
+		return 0, err
 	}
-	payload := strconv.FormatInt(userID, 10)
-	mac := hmac.New(sha256.New, []byte(secret))
-	_, _ = mac.Write([]byte(payload))
-	signature := base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
-	return payload + "." + signature, nil
-}
-
-func parseOAuthBindUserCookieValue(value string, secret string) (int64, error) {
-	secret = strings.TrimSpace(secret)
-	if secret == "" {
-		return 0, errors.New("missing oauth bind cookie secret")
+	version, ok := grant.LocalFlowState[oauthBindingGrantKey].(string)
+	provider := strings.TrimSuffix(cookieName, "_oauth_bind_user")
+	if !ok || grant.Intent != oauthIntentBindCurrentUser || grant.ProviderKey != "binding_grant" ||
+		grant.ProviderType != provider || grant.TargetUserID == nil {
+		return 0, service.ErrInvalidToken
 	}
-	payload, signature, ok := strings.Cut(strings.TrimSpace(value), ".")
-	if !ok || payload == "" || signature == "" {
-		return 0, errors.New("invalid oauth bind cookie")
+	user, err := h.userService.GetByID(ctx, *grant.TargetUserID)
+	if err != nil {
+		return 0, err
 	}
-	mac := hmac.New(sha256.New, []byte(secret))
-	_, _ = mac.Write([]byte(payload))
-	expectedSignature := base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
-	if !hmac.Equal([]byte(signature), []byte(expectedSignature)) {
-		return 0, errors.New("invalid oauth bind cookie signature")
+	if user == nil || !user.IsActive() || strconv.FormatInt(user.TokenVersion, 10) != version {
+		return 0, service.ErrInvalidToken
 	}
-	userID, err := strconv.ParseInt(payload, 10, 64)
-	if err != nil || userID <= 0 {
-		return 0, errors.New("invalid oauth bind cookie user")
+	if _, err := svc.ConsumeBrowserSession(ctx, value, state); err != nil {
+		return 0, err
 	}
-	return userID, nil
+	c.Set(oauthBindingVerifiedKey, true)
+	// Carry the credential version through the remaining browser flow.
+	c.Set(oauthBindingGrantKey, version)
+	return user.ID, nil
 }

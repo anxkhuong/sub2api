@@ -602,17 +602,17 @@ func TestGetProfileIdentitySummaries_UsesBindStartRoute(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(
 		t,
-		"/api/v1/auth/oauth/linuxdo/bind/start?intent=bind_current_user&redirect=%2Fsettings%2Fprofile",
+		"/api/v1/auth/oauth/binding/start?redirect=%2Fsettings%2Fprofile",
 		summaries.LinuxDo.BindStartPath,
 	)
 	require.Equal(
 		t,
-		"/api/v1/auth/oauth/oidc/bind/start?intent=bind_current_user&redirect=%2Fsettings%2Fprofile",
+		"/api/v1/auth/oauth/binding/start?redirect=%2Fsettings%2Fprofile",
 		summaries.OIDC.BindStartPath,
 	)
 	require.Equal(
 		t,
-		"/api/v1/auth/oauth/wechat/bind/start?intent=bind_current_user&redirect=%2Fsettings%2Fprofile",
+		"/api/v1/auth/oauth/binding/start?redirect=%2Fsettings%2Fprofile",
 		summaries.WeChat.BindStartPath,
 	)
 }

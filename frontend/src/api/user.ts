@@ -6,7 +6,6 @@
 import { apiClient } from './client'
 import {
   resolveWeChatOAuthStartStrict,
-  prepareOAuthBindAccessTokenCookie,
   type WeChatOAuthPublicSettings,
 } from './auth'
 import type {
@@ -117,9 +116,10 @@ export async function unbindAuthIdentity(provider: BindableOAuthProvider): Promi
 
 export type BindableOAuthProvider = Exclude<UserAuthProvider, 'email'>
 
-interface BuildOAuthBindingStartURLOptions {
+interface OAuthBindingOptions {
   redirectTo?: string
   wechatOAuthSettings?: WeChatOAuthPublicSettings | null
+  wechatMode?: 'open' | 'mp' | null
 }
 
 export function resolveWeChatOAuthMode(): 'open' | 'mp' {
@@ -138,42 +138,24 @@ function resolveWeChatOAuthBindingMode(
   return resolveWeChatOAuthMode()
 }
 
-export function buildOAuthBindingStartURL(
-  provider: BindableOAuthProvider,
-  options: BuildOAuthBindingStartURLOptions = {}
-): string | null {
-  const redirectTo = options.redirectTo?.trim() || '/profile'
-  const apiBase = (import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api/v1'
-  const normalized = apiBase.replace(/\/$/, '')
-  const params = new URLSearchParams({
-    redirect: redirectTo,
-    intent: 'bind_current_user'
-  })
-
-  if (provider === 'wechat') {
-    const mode = resolveWeChatOAuthBindingMode(options.wechatOAuthSettings)
-    if (!mode) {
-      return null
-    }
-    params.set('mode', mode)
-  }
-
-  return `${normalized}/auth/oauth/${provider}/bind/start?${params.toString()}`
+export interface OAuthBindingVerification {
+  password: string
+  totp_code: string
 }
 
 export async function startOAuthBinding(
   provider: BindableOAuthProvider,
-  options: BuildOAuthBindingStartURLOptions = {}
+  options: OAuthBindingOptions,
+  verification: OAuthBindingVerification
 ): Promise<void> {
-  if (typeof window === 'undefined') {
-    return
-  }
-  const startURL = buildOAuthBindingStartURL(provider, options)
-  if (!startURL) {
-    return
-  }
-  await prepareOAuthBindAccessTokenCookie()
-  window.location.href = startURL
+  const mode = provider === 'wechat' ? options.wechatMode ?? resolveWeChatOAuthBindingMode(options.wechatOAuthSettings) : undefined
+  if (provider === 'wechat' && !mode) return
+  const { data } = await apiClient.post<{ authorize_url: string }>(
+    '/auth/oauth/binding/start',
+    { provider, password: verification.password, ...(verification.totp_code ? { totp_code: verification.totp_code } : {}) },
+    { params: { redirect: options.redirectTo?.trim() || '/profile', mode } },
+  )
+  window.location.assign(data.authorize_url)
 }
 
 export async function getAffiliateDetail(): Promise<UserAffiliateDetail> {
@@ -205,7 +187,6 @@ export const userAPI = {
   sendEmailBindingCode,
   bindEmailIdentity,
   unbindAuthIdentity,
-  buildOAuthBindingStartURL,
   startOAuthBinding,
   getAffiliateDetail,
   transferAffiliateQuota,

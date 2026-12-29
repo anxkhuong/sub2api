@@ -213,12 +213,16 @@ describe('oauth adoption auth api', () => {
     expect(hasPendingOAuthSuggestedProfile({})).toBe(false)
   })
 
-  it('requests an HttpOnly oauth bind cookie before redirect binding', async () => {
-    localStorage.setItem('auth_token', 'access-token-value')
-    const { prepareOAuthBindAccessTokenCookie } = await import('@/api/auth')
+  it('posts fresh verification with the requested OAuth provider', async () => {
+    const { startOAuthBinding } = await import('@/api/user')
+    post.mockRejectedValueOnce(new Error('verification required'))
 
-    await prepareOAuthBindAccessTokenCookie()
+    await expect(startOAuthBinding('wechat', { wechatMode: 'mp', redirectTo: '/profile' }, {
+      password: 'current-password', totp_code: ''
+    })).rejects.toThrow('verification required')
 
-    expect(post).toHaveBeenCalledWith('/auth/oauth/bind-token')
+    expect(post).toHaveBeenCalledWith('/auth/oauth/binding/start', {
+      provider: 'wechat', password: 'current-password'
+    }, { params: { redirect: '/profile', mode: 'mp' } })
   })
 })

@@ -967,6 +967,9 @@ export default {
       emptyDeleteHint: 'Avatar is already empty',
     },
     authBindings: {
+      verifyBinding: 'Confirm your identity',
+      verifyBindingHint: 'Enter your authenticator code if two-factor authentication is enabled. Otherwise, enter your current password.',
+      authenticatorCode: 'Authenticator code',
       title: 'Connected Sign-In Methods',
       description: 'View current bindings and connect another provider to this account.',
       bindAction: 'Bind {providerName}',

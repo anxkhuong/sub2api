@@ -159,7 +159,7 @@ func isUserTimingPath(path string) bool {
 	switch {
 	case rest == "/auth/me",
 		rest == "/auth/revoke-all-sessions",
-		rest == "/auth/oauth/bind-token":
+		rest == "/auth/oauth/binding/start":
 		return true
 	case rest == "/user", strings.HasPrefix(rest, "/user/"):
 		return true

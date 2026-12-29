@@ -314,13 +314,6 @@ export function persistOAuthTokenContext(tokens: Partial<OAuthTokenResponse>): v
   }
 }
 
-export async function prepareOAuthBindAccessTokenCookie(): Promise<void> {
-  if (!getAuthToken()) {
-    return
-  }
-  await apiClient.post('/auth/oauth/bind-token')
-}
-
 /**
  * Refresh the access token using the refresh token
  * @returns New token pair

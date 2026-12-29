@@ -418,8 +418,8 @@ func (s *UserService) PrepareIdentityBindingStart(_ context.Context, req StartUs
 	return &StartUserIdentityBindingResult{
 		Provider:           provider,
 		AuthorizeURL:       authorizeURL,
-		Method:             "GET",
-		UseBrowserRedirect: true,
+		Method:             "POST",
+		UseBrowserRedirect: false,
 	}, nil
 }
 
@@ -863,24 +863,15 @@ func buildUserIdentityBindAuthorizeURL(provider, redirectTo string) (string, err
 		return "", err
 	}
 
-	path := ""
 	switch provider {
-	case "linuxdo":
-		path = "/api/v1/auth/oauth/linuxdo/bind/start"
-	case "oidc":
-		path = "/api/v1/auth/oauth/oidc/bind/start"
-	case "wechat":
-		path = "/api/v1/auth/oauth/wechat/bind/start"
-	case "dingtalk":
-		path = "/api/v1/auth/oauth/dingtalk/bind/start"
+	case "linuxdo", "oidc", "wechat", "dingtalk":
 	default:
 		return "", ErrIdentityProviderInvalid
 	}
 
 	query := url.Values{}
 	query.Set("redirect", redirectTo)
-	query.Set("intent", "bind_current_user")
-	return path + "?" + query.Encode(), nil
+	return "/api/v1/auth/oauth/binding/start?" + query.Encode(), nil
 }
 
 func normalizeUserIdentityProvider(provider string) string {

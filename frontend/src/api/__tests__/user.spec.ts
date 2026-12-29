@@ -1,32 +1,29 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { startOAuthBinding } from '@/api/user'
 
-describe('user api oauth binding urls', () => {
-  beforeEach(() => {
-    vi.resetModules()
-    vi.stubEnv('VITE_API_BASE_URL', 'https://api.example.com/api/v1')
-  })
+const post = vi.hoisted(() => vi.fn())
+vi.mock('@/api/client', () => ({ apiClient: { post } }))
 
+describe('user API OAuth binding', () => {
   afterEach(() => {
-    vi.unstubAllEnvs()
+    vi.unstubAllGlobals()
+    vi.clearAllMocks()
   })
 
-  it('builds third-party bind urls against the bind start endpoint', async () => {
-    const { buildOAuthBindingStartURL } = await import('@/api/user')
+  it('posts verification before following the provider redirect', async () => {
+    const assign = vi.fn()
+    vi.stubGlobal('location', { assign })
+    const authorizeURL = 'https://oauth.example.com/authorize'
+    post.mockResolvedValueOnce({ data: { authorize_url: authorizeURL } })
 
-    expect(buildOAuthBindingStartURL('linuxdo', { redirectTo: '/settings/profile' })).toBe(
-      'https://api.example.com/api/v1/auth/oauth/linuxdo/bind/start?redirect=%2Fsettings%2Fprofile&intent=bind_current_user'
-    )
-    expect(
-      buildOAuthBindingStartURL('wechat', {
-        redirectTo: '/settings/profile',
-        wechatOAuthSettings: {
-          wechat_oauth_open_enabled: true,
-          wechat_oauth_mp_enabled: false,
-          wechat_oauth_mobile_enabled: false
-        }
-      })
-    ).toBe(
-      'https://api.example.com/api/v1/auth/oauth/wechat/bind/start?redirect=%2Fsettings%2Fprofile&intent=bind_current_user&mode=open'
-    )
+    await startOAuthBinding('wechat', {
+      redirectTo: '/settings/profile',
+      wechatMode: 'open'
+    }, { password: '', totp_code: '123456' })
+
+    expect(post).toHaveBeenCalledWith('/auth/oauth/binding/start', {
+      provider: 'wechat', password: '', totp_code: '123456'
+    }, { params: { redirect: '/settings/profile', mode: 'open' } })
+    expect(assign).toHaveBeenCalledWith(authorizeURL)
   })
 })

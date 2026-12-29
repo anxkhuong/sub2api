@@ -117,7 +117,7 @@ describe('API Client', () => {
       })
       apiClient.defaults.adapter = adapter
 
-      await apiClient.post('/auth/oauth/bind-token')
+      await apiClient.post('/auth/oauth/binding/start')
 
       const config = adapter.mock.calls[0][0]
       expect(config.withCredentials).toBe(true)

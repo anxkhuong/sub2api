@@ -738,6 +738,7 @@ async function handleSubmitTotpChallenge() {
       temp_token: totpTempToken.value,
       totp_code: code
     })
+    persistOAuthTokenContext(completion)
     await authStore.setToken(completion.access_token)
     clearAllAffiliateReferralCodes()
     appStore.showSuccess(t('auth.loginSuccess'))
@@ -760,6 +761,13 @@ onMounted(async () => {
   )
 
   try {
+    const totpToken = params.get('temp_token')
+    if (params.get('requires_2fa') === 'true' && totpToken) {
+      redirectTo.value = redirect
+      window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search)
+      applyTotpChallenge({ requires_2fa: true, temp_token: totpToken, user_email_masked: params.get('user_email_masked') || '' })
+      return
+    }
     if (legacyLogin) {
       persistOAuthTokenContext(legacyLogin)
       await authStore.setToken(legacyLogin.access_token)

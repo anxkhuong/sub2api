@@ -1,6 +1,11 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import WechatCallbackView from '@/views/auth/WechatCallbackView.vue'
+import OAuthBindingDialog from '@/components/auth/OAuthBindingDialog.vue'
+
+vi.mock('@/components/auth/OAuthBindingDialog.vue', () => ({
+  default: { props: ['provider', 'redirectTo', 'wechatMode'], template: '<div />' },
+}))
 
 const {
   exchangePendingOAuthCompletionMock,
@@ -10,7 +15,6 @@ const {
   sendVerifyCodeMock,
   sendPendingOAuthVerifyCodeMock,
   getPublicSettingsMock,
-  prepareOAuthBindAccessTokenCookieMock,
   getAuthTokenMock,
   replaceMock,
   setTokenMock,
@@ -30,7 +34,6 @@ const {
   sendVerifyCodeMock: vi.fn(),
   sendPendingOAuthVerifyCodeMock: vi.fn(),
   getPublicSettingsMock: vi.fn(),
-  prepareOAuthBindAccessTokenCookieMock: vi.fn(),
   getAuthTokenMock: vi.fn(),
   replaceMock: vi.fn(),
   setTokenMock: vi.fn(),
@@ -145,7 +148,6 @@ vi.mock('@/api/auth', async () => {
     sendVerifyCode: (...args: any[]) => sendVerifyCodeMock(...args),
     sendPendingOAuthVerifyCode: (...args: any[]) => sendPendingOAuthVerifyCodeMock(...args),
     getPublicSettings: (...args: any[]) => getPublicSettingsMock(...args),
-    prepareOAuthBindAccessTokenCookie: (...args: any[]) => prepareOAuthBindAccessTokenCookieMock(...args),
     getAuthToken: (...args: any[]) => getAuthTokenMock(...args),
   }
 })
@@ -165,7 +167,6 @@ describe('WechatCallbackView', () => {
     clearPendingAuthSessionMock.mockReset()
     showSuccessMock.mockReset()
     showErrorMock.mockReset()
-    prepareOAuthBindAccessTokenCookieMock.mockReset()
     getAuthTokenMock.mockReset()
     fetchPublicSettingsMock.mockReset()
     routeState.query = {}
@@ -208,7 +209,7 @@ describe('WechatCallbackView', () => {
     appStoreState.publicSettingsLoaded = true
     getAuthTokenMock.mockReturnValue('current-auth-token')
 
-    mount(WechatCallbackView, {
+    const wrapper = mount(WechatCallbackView, {
       global: {
         stubs: {
           AuthLayout: { template: '<div><slot /></div>' },
@@ -221,9 +222,7 @@ describe('WechatCallbackView', () => {
 
     await flushPromises()
 
-    expect(prepareOAuthBindAccessTokenCookieMock).toHaveBeenCalledTimes(1)
-    expect(locationState.current.href).toContain('mode=open')
-    expect(locationState.current.href).not.toContain('mode=mp')
+    expect(wrapper.getComponent(OAuthBindingDialog).props('wechatMode')).toBe('open')
   })
 
   it('falls back to the query mode when capability settings cannot be confirmed', async () => {
@@ -235,7 +234,7 @@ describe('WechatCallbackView', () => {
     fetchPublicSettingsMock.mockResolvedValue(null)
     getAuthTokenMock.mockReturnValue('current-auth-token')
 
-    mount(WechatCallbackView, {
+    const wrapper = mount(WechatCallbackView, {
       global: {
         stubs: {
           AuthLayout: { template: '<div><slot /></div>' },
@@ -248,8 +247,7 @@ describe('WechatCallbackView', () => {
 
     await flushPromises()
 
-    expect(prepareOAuthBindAccessTokenCookieMock).toHaveBeenCalledTimes(1)
-    expect(locationState.current.href).toContain('mode=mp')
+    expect(wrapper.getComponent(OAuthBindingDialog).props('wechatMode')).toBe('mp')
   })
 
   it('ignores legacy aggregate wechat settings and reuses the query mode during bind recovery', async () => {
@@ -264,7 +262,7 @@ describe('WechatCallbackView', () => {
     appStoreState.publicSettingsLoaded = true
     getAuthTokenMock.mockReturnValue('current-auth-token')
 
-    mount(WechatCallbackView, {
+    const wrapper = mount(WechatCallbackView, {
       global: {
         stubs: {
           AuthLayout: { template: '<div><slot /></div>' },
@@ -277,8 +275,7 @@ describe('WechatCallbackView', () => {
 
     await flushPromises()
 
-    expect(prepareOAuthBindAccessTokenCookieMock).toHaveBeenCalledTimes(1)
-    expect(locationState.current.href).toContain('mode=open')
+    expect(wrapper.getComponent(OAuthBindingDialog).props('wechatMode')).toBe('open')
   })
 
   it('accepts the legacy fragment token success callback without pending-session exchange', async () => {
@@ -616,40 +613,12 @@ describe('WechatCallbackView', () => {
     expect(wrapper.find('[data-testid="existing-account-email"]').exists()).toBe(false)
     await wrapper.get('[data-testid="existing-account-submit"]').trigger('click')
 
-    expect(prepareOAuthBindAccessTokenCookieMock).toHaveBeenCalledTimes(1)
-    expect(locationState.current.href).toContain('/api/v1/auth/oauth/wechat/bind/start?')
-    expect(locationState.current.href).toContain('intent=bind_current_user')
-    expect(locationState.current.href).toContain('redirect=%2Fusage')
-    expect(locationState.current.href).toContain('mode=open')
-  })
-
-  it('shows an error and stays on the page when preparing bind-token for the current account fails', async () => {
-    exchangePendingOAuthCompletionMock.mockResolvedValue({
-      error: 'invitation_required',
-      redirect: '/usage',
+    expect(wrapper.getComponent(OAuthBindingDialog).props()).toMatchObject({
+      provider: 'wechat', redirectTo: '/usage', wechatMode: 'open',
     })
-    getAuthTokenMock.mockReturnValue('current-auth-token')
-    prepareOAuthBindAccessTokenCookieMock.mockRejectedValue(new Error('bind token failed'))
-
-    const wrapper = mount(WechatCallbackView, {
-      global: {
-        stubs: {
-          AuthLayout: { template: '<div><slot /></div>' },
-          Icon: true,
-          RouterLink: { template: '<a><slot /></a>' },
-          transition: false,
-        },
-      },
-    })
-
-    await flushPromises()
-
-    await wrapper.get('[data-testid="existing-account-submit"]').trigger('click').catch(() => undefined)
-    await flushPromises()
-
-    expect(showErrorMock).toHaveBeenCalledWith('bind token failed')
     expect(locationState.current.href).toBe('http://localhost/auth/wechat/callback')
   })
+
 
   it('collects email, password, and verify code for pending oauth account creation and submits adoption decisions', async () => {
     getPublicSettingsMock.mockResolvedValue({
@@ -1038,7 +1007,7 @@ describe('WechatCallbackView', () => {
     }
     getAuthTokenMock.mockReturnValue('existing-auth-token')
 
-    mount(WechatCallbackView, {
+    const wrapper = mount(WechatCallbackView, {
       global: {
         stubs: {
           AuthLayout: { template: '<div><slot /></div>' },
@@ -1052,11 +1021,9 @@ describe('WechatCallbackView', () => {
     await flushPromises()
 
     expect(exchangePendingOAuthCompletionMock).not.toHaveBeenCalled()
-    expect(prepareOAuthBindAccessTokenCookieMock).toHaveBeenCalledTimes(1)
-    expect(locationState.current.href).toContain('/api/v1/auth/oauth/wechat/bind/start?')
-    expect(locationState.current.href).toContain('mode=mp')
-    expect(locationState.current.href).toContain('intent=bind_current_user')
-    expect(locationState.current.href).toContain('redirect=%2Fprofile')
+    expect(wrapper.getComponent(OAuthBindingDialog).props()).toMatchObject({
+      provider: 'wechat', redirectTo: '/profile', wechatMode: 'mp',
+    })
   })
 
   it('redirects back to login instead of falling through when bind-existing resume has no auth token', async () => {

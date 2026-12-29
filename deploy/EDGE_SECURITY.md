@@ -293,3 +293,11 @@ cannot absorb volumetric attacks, TLS floods, bandwidth saturation, or a large
 distributed source set. Those require upstream network capacity, CDN/WAF
 filtering, provider firewall rules, and origin isolation. Avoid high-cardinality
 metrics or per-request database security logs during rejection storms.
+
+## OAuth linking
+
+OAuth linking starts from the signed-in profile. People with an enrolled
+authenticator confirm the link using a current TOTP code. Other accounts
+confirm with their current password. The grant is short-lived, tied to the
+OAuth browser flow, and consumed once. OAuth sign-in checks enrolled
+authenticators before issuing application tokens.

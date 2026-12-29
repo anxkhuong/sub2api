@@ -1,6 +1,14 @@
 <template>
   <div class="min-h-screen bg-gray-50 px-4 py-10 dark:bg-dark-900">
     <div class="mx-auto max-w-2xl">
+      <TotpLoginModal
+        v-if="totpToken"
+        ref="totpModal"
+        :temp-token="totpToken"
+        :user-email-masked="totpEmail"
+        @verify="completeTotp"
+        @cancel="router.replace('/login')"
+      />
       <div v-if="isProcessing" class="card p-6 text-center">
         <div class="mx-auto h-8 w-8 animate-spin rounded-full border-2 border-primary-500 border-t-transparent"></div>
         <h1 class="mt-4 text-lg font-semibold text-gray-900 dark:text-white">
@@ -152,9 +160,11 @@ import { useRoute, useRouter } from 'vue-router'
 import { useClipboard } from '@/composables/useClipboard'
 import { useAppStore, useAuthStore } from '@/stores'
 import { apiClient } from '@/api/client'
+import TotpLoginModal from '@/components/auth/TotpLoginModal.vue'
 import { buildApiUrl } from '@/api/url'
 import {
   exchangePendingOAuthCompletion,
+  login2FA,
   persistOAuthTokenContext,
   type OAuthTokenResponse
 } from '@/api/auth'
@@ -182,6 +192,9 @@ const registrationError = ref('')
 const pendingProvider = ref<'github' | 'google'>('github')
 const redirectTo = ref('/dashboard')
 const invalidCallback = ref(false)
+const totpToken = ref('')
+const totpEmail = ref('')
+const totpModal = ref<InstanceType<typeof TotpLoginModal> | null>(null)
 const EMAIL_OAUTH_PENDING_PROVIDER_KEY = 'email_oauth_pending_provider'
 
 type EmailOAuthPendingCompletion = Partial<OAuthTokenResponse> & {
@@ -191,6 +204,9 @@ type EmailOAuthPendingCompletion = Partial<OAuthTokenResponse> & {
   email?: string
   resolved_email?: string
   invitation_required?: boolean
+  requires_2fa?: boolean
+  temp_token?: string
+  user_email_masked?: string
 }
 
 const code = computed(() => (route.query.code as string) || '')
@@ -291,6 +307,10 @@ async function resumePendingEmailOAuth() {
   try {
     const completion = await exchangePendingOAuthCompletion() as EmailOAuthPendingCompletion
     const completionRedirect = completion.redirect || '/dashboard'
+    if (completion.requires_2fa && completion.temp_token) {
+      showTotp(completion.temp_token, completion.user_email_masked || '', completionRedirect)
+      return
+    }
     if (hasOAuthTokenResponse(completion)) {
       await finalizeTokenResponse(completion, completionRedirect)
       return
@@ -363,6 +383,24 @@ async function handleSubmitRegistration() {
   }
 }
 
+function showTotp(token: string, email: string, destination: string) {
+  totpToken.value = token
+  totpEmail.value = email
+  redirectTo.value = sanitizeRedirectPath(destination)
+  isProcessing.value = false
+}
+
+async function completeTotp(code: string) {
+  totpModal.value?.setVerifying(true)
+  try {
+    const result = await login2FA({ temp_token: totpToken.value, totp_code: code })
+    await finalizeTokenResponse(result, redirectTo.value)
+  } catch (error: unknown) {
+    totpModal.value?.setError((error as { message?: string }).message || t('auth.loginFailed'))
+    totpModal.value?.setVerifying(false)
+  }
+}
+
 onMounted(async () => {
   const params = parseFragmentParams()
   const tokenResponse = readTokenResponse(params)
@@ -372,6 +410,12 @@ onMounted(async () => {
 
   if (fragmentError) {
     appStore.showError(fragmentErrorDescription || fragmentError)
+    return
+  }
+  const challenge = params.get('temp_token')
+  if (params.get('requires_2fa') === 'true' && challenge) {
+    window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search)
+    showTotp(challenge, params.get('user_email_masked') || '', params.get('redirect') || '/dashboard')
     return
   }
   if (!tokenResponse) {

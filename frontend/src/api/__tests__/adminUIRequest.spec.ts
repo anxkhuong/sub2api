@@ -48,7 +48,7 @@ describe('User UI request marker', () => {
   it.each([
     '/auth/me',
     '/auth/revoke-all-sessions',
-    '/auth/oauth/bind-token',
+    '/auth/oauth/binding/start',
     '/user',
     '/user/profile',
     '/user/password',

@@ -546,7 +546,7 @@ func TestWeChatOAuthCallbackBindUsesUnionCanonicalIdentityAcrossChannels(t *test
 			req.AddCookie(encodedCookie(wechatOAuthRedirectCookieName, "/dashboard"))
 			req.AddCookie(encodedCookie(wechatOAuthIntentCookieName, wechatOAuthIntentBind))
 			req.AddCookie(encodedCookie(wechatOAuthModeCookieName, tc.mode))
-			req.AddCookie(encodedCookie(wechatOAuthBindUserCookieName, buildEncodedOAuthBindUserCookie(t, currentUser.ID, "test-secret")))
+			req.AddCookie(encodedCookie(wechatOAuthBindUserCookieName, createTestOAuthBindGrant(t, handler, currentUser.ID, "wechat", req.URL.Query().Get("state"))))
 			req.AddCookie(encodedCookie(oauthPendingBrowserCookieName, "browser-123"))
 			c.Request = req
 
@@ -645,7 +645,7 @@ func TestWeChatOAuthCallbackBindRejectsCanonicalOwnershipConflict(t *testing.T) 
 	req.AddCookie(encodedCookie(wechatOAuthRedirectCookieName, "/dashboard"))
 	req.AddCookie(encodedCookie(wechatOAuthIntentCookieName, wechatOAuthIntentBind))
 	req.AddCookie(encodedCookie(wechatOAuthModeCookieName, "open"))
-	req.AddCookie(encodedCookie(wechatOAuthBindUserCookieName, buildEncodedOAuthBindUserCookie(t, currentUser.ID, "test-secret")))
+	req.AddCookie(encodedCookie(wechatOAuthBindUserCookieName, createTestOAuthBindGrant(t, handler, currentUser.ID, "wechat", req.URL.Query().Get("state"))))
 	req.AddCookie(encodedCookie(oauthPendingBrowserCookieName, "browser-123"))
 	c.Request = req
 
@@ -655,7 +655,7 @@ func TestWeChatOAuthCallbackBindRejectsCanonicalOwnershipConflict(t *testing.T) 
 	require.Nil(t, findCookie(recorder.Result().Cookies(), oauthPendingSessionCookieName))
 	assertOAuthRedirectError(t, recorder.Header().Get("Location"), "ownership_conflict", "AUTH_IDENTITY_OWNERSHIP_CONFLICT")
 
-	count, err := client.PendingAuthSession.Query().Count(ctx)
+	count, err := client.PendingAuthSession.Query().Where(pendingauthsession.ConsumedAtIsNil()).Count(ctx)
 	require.NoError(t, err)
 	require.Zero(t, count)
 }
@@ -734,7 +734,7 @@ func TestWeChatOAuthCallbackBindRejectsChannelOwnershipConflict(t *testing.T) {
 	req.AddCookie(encodedCookie(wechatOAuthRedirectCookieName, "/dashboard"))
 	req.AddCookie(encodedCookie(wechatOAuthIntentCookieName, wechatOAuthIntentBind))
 	req.AddCookie(encodedCookie(wechatOAuthModeCookieName, "open"))
-	req.AddCookie(encodedCookie(wechatOAuthBindUserCookieName, buildEncodedOAuthBindUserCookie(t, currentUser.ID, "test-secret")))
+	req.AddCookie(encodedCookie(wechatOAuthBindUserCookieName, createTestOAuthBindGrant(t, handler, currentUser.ID, "wechat", req.URL.Query().Get("state"))))
 	req.AddCookie(encodedCookie(oauthPendingBrowserCookieName, "browser-123"))
 	c.Request = req
 
@@ -744,7 +744,7 @@ func TestWeChatOAuthCallbackBindRejectsChannelOwnershipConflict(t *testing.T) {
 	require.Nil(t, findCookie(recorder.Result().Cookies(), oauthPendingSessionCookieName))
 	assertOAuthRedirectError(t, recorder.Header().Get("Location"), "ownership_conflict", "AUTH_IDENTITY_CHANNEL_OWNERSHIP_CONFLICT")
 
-	count, err := client.PendingAuthSession.Query().Count(ctx)
+	count, err := client.PendingAuthSession.Query().Where(pendingauthsession.ConsumedAtIsNil()).Count(ctx)
 	require.NoError(t, err)
 	require.Zero(t, count)
 }
@@ -812,7 +812,7 @@ func TestWeChatOAuthCallbackBindRejectsLegacyProviderKeyOwnershipConflict(t *tes
 	req.AddCookie(encodedCookie(wechatOAuthRedirectCookieName, "/dashboard"))
 	req.AddCookie(encodedCookie(wechatOAuthIntentCookieName, wechatOAuthIntentBind))
 	req.AddCookie(encodedCookie(wechatOAuthModeCookieName, "open"))
-	req.AddCookie(encodedCookie(wechatOAuthBindUserCookieName, buildEncodedOAuthBindUserCookie(t, currentUser.ID, "test-secret")))
+	req.AddCookie(encodedCookie(wechatOAuthBindUserCookieName, createTestOAuthBindGrant(t, handler, currentUser.ID, "wechat", req.URL.Query().Get("state"))))
 	req.AddCookie(encodedCookie(oauthPendingBrowserCookieName, "browser-123"))
 	c.Request = req
 
@@ -822,7 +822,7 @@ func TestWeChatOAuthCallbackBindRejectsLegacyProviderKeyOwnershipConflict(t *tes
 	require.Nil(t, findCookie(recorder.Result().Cookies(), oauthPendingSessionCookieName))
 	assertOAuthRedirectError(t, recorder.Header().Get("Location"), "ownership_conflict", "AUTH_IDENTITY_OWNERSHIP_CONFLICT")
 
-	count, err := client.PendingAuthSession.Query().Count(ctx)
+	count, err := client.PendingAuthSession.Query().Where(pendingauthsession.ConsumedAtIsNil()).Count(ctx)
 	require.NoError(t, err)
 	require.Zero(t, count)
 }
@@ -1358,6 +1358,8 @@ func newWeChatOAuthTestHandlerWithSettings(t *testing.T, invitationEnabled bool,
 	_, err = db.Exec("PRAGMA foreign_keys = ON")
 	require.NoError(t, err)
 
+	createOAuthTestUserAvatarTable(t, db)
+
 	drv := entsql.OpenDB(dialect.SQLite, db)
 	client := enttest.NewClient(t, enttest.WithOptions(dbent.Driver(drv)))
 
@@ -1405,6 +1407,7 @@ func newWeChatOAuthTestHandlerWithSettings(t *testing.T, invitationEnabled bool,
 
 	return &AuthHandler{
 		authService: authSvc,
+		userService: service.NewUserService(userRepo, nil, nil, nil),
 		settingSvc:  settingSvc,
 		cfg:         cfg,
 	}, client

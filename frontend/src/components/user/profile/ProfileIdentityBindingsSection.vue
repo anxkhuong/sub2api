@@ -192,6 +192,14 @@
         </div>
       </div>
     </div>
+    <OAuthBindingDialog
+      v-if="bindingProvider"
+      :provider="bindingProvider"
+      :redirect-to="route.fullPath || '/profile'"
+      :wechat-o-auth-settings="wechatOAuthSettings"
+      :wechat-mode="resolvedWeChatBinding.mode"
+      @close="bindingProvider = null"
+    />
   </div>
 </template>
 
@@ -207,10 +215,10 @@ import {
 import {
   bindEmailIdentity,
   sendEmailBindingCode,
-  startOAuthBinding,
   unbindAuthIdentity,
 } from '@/api/user'
 import Icon from '@/components/icons/Icon.vue'
+import OAuthBindingDialog from '@/components/auth/OAuthBindingDialog.vue'
 import { useAppStore, useAuthStore } from '@/stores'
 import type { User, UserAuthBindingStatus, UserAuthProvider } from '@/types'
 
@@ -253,6 +261,7 @@ const isBindingEmail = ref(false)
 const isEmailBindingFormDirty = ref(false)
 const isEmailFormExpanded = ref(!props.compact)
 const unbindingProvider = ref<BindableProvider | null>(null)
+const bindingProvider = ref<BindableProvider | null>(null)
 const emailBindingForm = reactive({
   email: '',
   verifyCode: '',
@@ -566,10 +575,7 @@ function startBinding(provider: UserAuthProvider): void {
   if (provider === 'email') {
     return
   }
-  startOAuthBinding(provider, {
-    redirectTo: route.fullPath || '/profile',
-    wechatOAuthSettings: provider === 'wechat' ? wechatOAuthSettings.value : null,
-  })
+  bindingProvider.value = provider
 }
 
 function applyUpdatedUser(user: User): void {

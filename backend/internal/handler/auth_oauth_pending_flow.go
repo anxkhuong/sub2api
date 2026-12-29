@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -239,6 +240,12 @@ func (h *AuthHandler) createOAuthPendingSession(c *gin.Context, payload oauthPen
 
 	localFlowState := map[string]any{
 		oauthCompletionResponseKey: payload.CompletionResponse,
+	}
+	if payload.Intent == oauthIntentBindCurrentUser {
+		if !c.GetBool(oauthBindingVerifiedKey) {
+			return infraerrors.Unauthorized("OAUTH_BIND_REAUTH_REQUIRED", "Confirm your identity before linking a sign-in method")
+		}
+		localFlowState[oauthBindingVerifiedKey] = c.GetString(oauthBindingGrantKey)
 	}
 	if promoCode := readOAuthPromoCode(c); promoCode != "" {
 		localFlowState[oauthPromoCodeStateKey] = promoCode
@@ -1656,7 +1663,11 @@ func (h *AuthHandler) bindPendingOAuthLogin(c *gin.Context, provider string) {
 		response.ErrorFrom(c, err)
 		return
 	}
-	if h.totpService != nil && h.settingSvc.IsTotpEnabled(c.Request.Context()) && user.TotpEnabled {
+	if user.TotpEnabled {
+		if h.totpService == nil {
+			response.ErrorFrom(c, infraerrors.ServiceUnavailable("TOTP_UNAVAILABLE", "Authenticator verification is unavailable"))
+			return
+		}
 		tempToken, err := h.totpService.CreatePendingOAuthBindLoginSession(
 			c.Request.Context(),
 			user.ID,
@@ -1934,6 +1945,20 @@ func (h *AuthHandler) ExchangePendingOAuthCompletion(c *gin.Context) {
 		return
 	}
 
+	if strings.EqualFold(strings.TrimSpace(session.Intent), oauthIntentBindCurrentUser) {
+		version, verified := session.LocalFlowState[oauthBindingVerifiedKey].(string)
+		if !verified || session.TargetUserID == nil {
+			clearCookies()
+			response.ErrorFrom(c, infraerrors.Unauthorized("OAUTH_BIND_REAUTH_REQUIRED", "Restart account linking and confirm your identity"))
+			return
+		}
+		user, err := h.userService.GetByID(c.Request.Context(), *session.TargetUserID)
+		if err != nil || user == nil || !user.IsActive() || strconv.FormatInt(user.TokenVersion, 10) != version {
+			clearCookies()
+			response.ErrorFrom(c, infraerrors.Unauthorized("OAUTH_BIND_REAUTH_REQUIRED", "Restart account linking and confirm your identity"))
+			return
+		}
+	}
 	payload, ok := readCompletionResponse(session.LocalFlowState)
 	if !ok {
 		clearCookies()
@@ -2048,17 +2073,15 @@ func (h *AuthHandler) ExchangePendingOAuthCompletion(c *gin.Context) {
 	}
 
 	if canIssueTokenPair {
-		tokenPair, err := h.authService.GenerateTokenPair(c.Request.Context(), loginUser, "")
+		login, err := h.oauthLoginCompletion(c, loginUser)
 		if err != nil {
 			clearCookies()
-			response.InternalError(c, "Failed to generate token pair")
+			response.ErrorFrom(c, err)
 			return
 		}
-		h.authService.RecordSuccessfulLogin(c.Request.Context(), loginUser.ID)
-		payload["access_token"] = tokenPair.AccessToken
-		payload["refresh_token"] = tokenPair.RefreshToken
-		payload["expires_in"] = tokenPair.ExpiresIn
-		payload["token_type"] = "Bearer"
+		for key, value := range login {
+			payload[key] = value
+		}
 	}
 
 	clearCookies()

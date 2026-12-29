@@ -5,7 +5,6 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -125,52 +124,6 @@ func TestSingleLineStripsWhitespace(t *testing.T) {
 	require.Equal(t, "", singleLine("\n\t\r"))
 }
 
-func TestLinuxDoOAuthBindStartRedirectsAndSetsBindCookies(t *testing.T) {
-	handler := newLinuxDoOAuthTestHandler(t, false, config.LinuxDoConnectConfig{
-		Enabled:             true,
-		ClientID:            "linuxdo-client",
-		ClientSecret:        "linuxdo-secret",
-		AuthorizeURL:        "https://connect.linux.do/oauth/authorize",
-		TokenURL:            "https://connect.linux.do/oauth/token",
-		UserInfoURL:         "https://connect.linux.do/api/user",
-		Scopes:              "read",
-		RedirectURL:         "https://api.example.com/api/v1/auth/oauth/linuxdo/callback",
-		FrontendRedirectURL: "/auth/linuxdo/callback",
-		TokenAuthMethod:     "client_secret_post",
-		UsePKCE:             true,
-	})
-
-	recorder := httptest.NewRecorder()
-	c, _ := gin.CreateTestContext(recorder)
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/auth/oauth/linuxdo/bind/start?intent=bind_current_user&redirect=/settings/connections", nil)
-	c.Request = req
-	c.Set(string(servermiddleware.ContextKeyUser), servermiddleware.AuthSubject{UserID: 42})
-
-	handler.LinuxDoOAuthStart(c)
-
-	require.Equal(t, http.StatusFound, recorder.Code)
-	location := recorder.Header().Get("Location")
-	require.Contains(t, location, "connect.linux.do/oauth/authorize")
-	require.Contains(t, location, "client_id=linuxdo-client")
-	require.Contains(t, location, "code_challenge=")
-
-	cookies := recorder.Result().Cookies()
-	require.NotNil(t, findCookie(cookies, linuxDoOAuthStateCookieName))
-	require.NotNil(t, findCookie(cookies, linuxDoOAuthRedirectCookie))
-	require.NotNil(t, findCookie(cookies, linuxDoOAuthVerifierCookie))
-	require.NotNil(t, findCookie(cookies, oauthPendingBrowserCookieName))
-
-	intentCookie := findCookie(cookies, linuxDoOAuthIntentCookieName)
-	require.NotNil(t, intentCookie)
-	require.Equal(t, oauthIntentBindCurrentUser, decodeCookieValueForTest(t, intentCookie.Value))
-
-	bindCookie := findCookie(cookies, linuxDoOAuthBindUserCookieName)
-	require.NotNil(t, bindCookie)
-	userID, err := parseOAuthBindUserCookieValue(decodeCookieValueForTest(t, bindCookie.Value), "test-secret")
-	require.NoError(t, err)
-	require.Equal(t, int64(42), userID)
-}
-
 func TestLinuxDoOAuthStartOmitsPKCEWhenDisabled(t *testing.T) {
 	handler := newLinuxDoOAuthTestHandler(t, false, config.LinuxDoConnectConfig{
 		Enabled:             true,
@@ -257,81 +210,45 @@ func TestLinuxDoOAuthCallbackAllowsMissingVerifierWhenPKCEDisabled(t *testing.T)
 	require.Positive(t, identity.UserID)
 }
 
-func TestLinuxDoOAuthBindStartAcceptsAccessTokenCookie(t *testing.T) {
+func TestOAuthBindingRequiresFreshPasswordAndConsumesGrant(t *testing.T) {
 	handler, client := newLinuxDoOAuthHandlerAndClient(t, false, config.LinuxDoConnectConfig{
-		Enabled:             true,
-		ClientID:            "linuxdo-client",
-		ClientSecret:        "linuxdo-secret",
-		AuthorizeURL:        "https://connect.linux.do/oauth/authorize",
-		TokenURL:            "https://connect.linux.do/oauth/token",
-		UserInfoURL:         "https://connect.linux.do/api/user",
-		Scopes:              "read",
-		RedirectURL:         "https://api.example.com/api/v1/auth/oauth/linuxdo/callback",
-		FrontendRedirectURL: "/auth/linuxdo/callback",
-		TokenAuthMethod:     "client_secret_post",
-		UsePKCE:             true,
+		Enabled: true, ClientID: "linuxdo-client", ClientSecret: "linuxdo-secret",
+		AuthorizeURL: "https://connect.linux.do/oauth/authorize", TokenURL: "https://connect.linux.do/oauth/token",
+		UserInfoURL: "https://connect.linux.do/api/user", RedirectURL: "https://api.example.com/api/v1/auth/oauth/linuxdo/callback",
+		Scopes: "read", TokenAuthMethod: "client_secret_post", UsePKCE: true,
 	})
-	t.Cleanup(func() { _ = client.Close() })
-
-	user, err := client.User.Create().
-		SetEmail("bind-cookie@example.com").
-		SetUsername("bind-cookie-user").
-		SetPasswordHash("hash").
-		SetRole(service.RoleUser).
-		SetStatus(service.StatusActive).
-		Save(context.Background())
+	ctx := context.Background()
+	hash, err := handler.authService.HashPassword("current-password")
+	require.NoError(t, err)
+	user, err := client.User.Create().SetEmail("verified-bind@example.com").SetPasswordHash(hash).Save(ctx)
 	require.NoError(t, err)
 
-	token, err := handler.authService.GenerateToken(context.Background(), &service.User{
-		ID:           user.ID,
-		Email:        user.Email,
-		Username:     user.Username,
-		PasswordHash: user.PasswordHash,
-		Role:         user.Role,
-		Status:       user.Status,
-	})
+	start := func(password string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(rec)
+		c.Request = httptest.NewRequest(http.MethodPost, "/api/v1/auth/oauth/binding/start", strings.NewReader(`{"provider":"linuxdo","password":"`+password+`"}`))
+		c.Request.Header.Set("Content-Type", "application/json")
+		c.Set(string(servermiddleware.ContextKeyUser), servermiddleware.AuthSubject{UserID: user.ID})
+		handler.StartVerifiedOAuthBinding(c)
+		return rec
+	}
+	require.Equal(t, http.StatusForbidden, start("incorrect-password").Code)
+	rec := start("current-password")
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	cookie := findCookie(rec.Result().Cookies(), linuxDoOAuthBindUserCookieName)
+	state := findCookie(rec.Result().Cookies(), linuxDoOAuthStateCookieName)
+	require.NotNil(t, cookie)
+	require.NotNil(t, state)
+	require.True(t, cookie.HttpOnly)
+
+	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+	c.Request = httptest.NewRequest(http.MethodGet, "/callback?state="+decodeCookieValueForTest(t, state.Value), nil)
+	c.Request.AddCookie(cookie)
+	id, err := handler.readOAuthBindUserIDFromCookie(c, linuxDoOAuthBindUserCookieName)
 	require.NoError(t, err)
-
-	recorder := httptest.NewRecorder()
-	c, _ := gin.CreateTestContext(recorder)
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/auth/oauth/linuxdo/start?intent=bind_current_user&redirect=/settings/connections", nil)
-	req.AddCookie(&http.Cookie{Name: oauthBindAccessTokenCookieName, Value: token, Path: oauthBindAccessTokenCookiePath})
-	c.Request = req
-
-	handler.LinuxDoOAuthStart(c)
-
-	require.Equal(t, http.StatusFound, recorder.Code)
-
-	bindCookie := findCookie(recorder.Result().Cookies(), linuxDoOAuthBindUserCookieName)
-	require.NotNil(t, bindCookie)
-	userID, err := parseOAuthBindUserCookieValue(decodeCookieValueForTest(t, bindCookie.Value), "test-secret")
-	require.NoError(t, err)
-	require.Equal(t, user.ID, userID)
-
-	accessTokenCookie := findCookie(recorder.Result().Cookies(), oauthBindAccessTokenCookieName)
-	require.NotNil(t, accessTokenCookie)
-	require.Equal(t, -1, accessTokenCookie.MaxAge)
-}
-
-func TestPrepareOAuthBindAccessTokenCookieSetsHttpOnlyCookie(t *testing.T) {
-	handler, client := newLinuxDoOAuthHandlerAndClient(t, false, config.LinuxDoConnectConfig{})
-	t.Cleanup(func() { _ = client.Close() })
-
-	recorder := httptest.NewRecorder()
-	c, _ := gin.CreateTestContext(recorder)
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/oauth/bind-token", nil)
-	req.Header.Set("Authorization", "Bearer access-token-value")
-	c.Request = req
-
-	handler.PrepareOAuthBindAccessTokenCookie(c)
-
-	require.Equal(t, http.StatusNoContent, recorder.Code)
-	accessTokenCookie := findCookie(recorder.Result().Cookies(), oauthBindAccessTokenCookieName)
-	require.NotNil(t, accessTokenCookie)
-	require.Equal(t, oauthBindAccessTokenCookiePath, accessTokenCookie.Path)
-	require.Equal(t, linuxDoOAuthCookieMaxAgeSec, accessTokenCookie.MaxAge)
-	require.True(t, accessTokenCookie.HttpOnly)
-	require.Equal(t, url.QueryEscape("access-token-value"), accessTokenCookie.Value)
+	require.Equal(t, user.ID, id)
+	_, err = handler.readOAuthBindUserIDFromCookie(c, linuxDoOAuthBindUserCookieName)
+	require.Error(t, err)
 }
 
 func TestLinuxDoOAuthCallbackCreatesLoginPendingSessionForExistingIdentityUser(t *testing.T) {
@@ -856,7 +773,7 @@ func TestLinuxDoOAuthCallbackCreatesBindPendingSessionForCurrentUser(t *testing.
 	req.AddCookie(encodedCookie(linuxDoOAuthRedirectCookie, "/settings/connections"))
 	req.AddCookie(encodedCookie(linuxDoOAuthVerifierCookie, "verifier-bind"))
 	req.AddCookie(encodedCookie(linuxDoOAuthIntentCookieName, oauthIntentBindCurrentUser))
-	req.AddCookie(encodedCookie(linuxDoOAuthBindUserCookieName, buildEncodedOAuthBindUserCookie(t, currentUser.ID, "test-secret")))
+	req.AddCookie(encodedCookie(linuxDoOAuthBindUserCookieName, createTestOAuthBindGrant(t, handler, currentUser.ID, "linuxdo", req.URL.Query().Get("state"))))
 	req.AddCookie(encodedCookie(oauthPendingBrowserCookieName, "browser-bind"))
 	c.Request = req
 
