@@ -281,6 +281,33 @@ func (h *PaymentHandler) QueryAndFinalizeRefund(c *gin.Context) {
 	response.Success(c, result)
 }
 
+// ConfirmRefundOutcome records an outcome verified in the provider's records.
+func (h *PaymentHandler) ConfirmRefundOutcome(c *gin.Context) {
+	if !h.requirePaymentStepUp(c) {
+		return
+	}
+	orderID, ok := parseIDParam(c, "id")
+	if !ok {
+		return
+	}
+	var req struct {
+		Status    string `json:"status" binding:"required,oneof=success failed"`
+		Reference string `json:"reference" binding:"max=128"`
+		Reason    string `json:"reason" binding:"required,max=500"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.BadRequest(c, "Invalid refund confirmation")
+		return
+	}
+	actor, _ := middleware.GetAuthSubjectFromContext(c)
+	result, err := h.paymentService.ConfirmRefundOutcome(c.Request.Context(), orderID, actor.UserID, req.Status, req.Reference, req.Reason)
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, result)
+}
+
 // --- Subscription Plans ---
 
 // ListPlans returns all subscription plans.

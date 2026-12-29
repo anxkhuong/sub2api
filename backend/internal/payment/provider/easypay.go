@@ -530,8 +530,12 @@ func (e *EasyPay) Refund(ctx context.Context, req payment.RefundRequest) (*payme
 			if firstErr == nil {
 				firstErr = err
 			}
-			if i+1 < len(attempts) && isEasyPayRefundOrderNotFound(err) {
-				continue
+			var rejection *easyPayRefundRejection
+			if errors.As(err, &rejection) {
+				if rejection.orderNotFound && i+1 < len(attempts) {
+					continue
+				}
+				return &payment.RefundResponse{Status: payment.ProviderStatusFailed}, err
 			}
 			return nil, err
 		}
@@ -544,6 +548,13 @@ type easyPayRefundAttempt struct {
 	params   map[string]string
 	refundID string
 }
+
+type easyPayRefundRejection struct {
+	cause         error
+	orderNotFound bool
+}
+
+func (e *easyPayRefundRejection) Error() string { return e.cause.Error() }
 
 func (e *EasyPay) refundAttempts(req payment.RefundRequest) []easyPayRefundAttempt {
 	base := map[string]string{
@@ -571,16 +582,12 @@ func cloneStringMap(in map[string]string) map[string]string {
 	return out
 }
 
-func isEasyPayRefundOrderNotFound(err error) bool {
-	if err == nil {
-		return false
-	}
-	msg := err.Error()
+func isEasyPayRefundOrderNotFound(msg string) bool {
 	lower := strings.ToLower(msg)
 	return strings.Contains(msg, "订单编号不存在") ||
 		strings.Contains(msg, "订单不存在") ||
 		strings.Contains(lower, "order not found") ||
-		strings.Contains(lower, "not exist")
+		strings.Contains(lower, "order does not exist")
 }
 
 func parseEasyPayRefundResponse(status int, body []byte, successCode int) error {
@@ -612,7 +619,16 @@ func parseEasyPayRefundResponse(status int, body []byte, successCode int) error 
 		if msg == "" {
 			msg = summary
 		}
-		return fmt.Errorf("easypay refund failed (HTTP %d): %s", status, msg)
+		failure := fmt.Errorf("easypay refund failed (HTTP %d): %s", status, msg)
+		// Both 0 and 1 can mean success across compatible gateways. An
+		// unexpected alternative code is ambiguous, as is a missing code.
+		if code, err := strconv.Atoi(fmt.Sprint(resp.Code)); err == nil {
+			orderNotFound := isEasyPayRefundOrderNotFound(resp.Msg)
+			if code < 0 || orderNotFound {
+				return &easyPayRefundRejection{cause: failure, orderNotFound: orderNotFound}
+			}
+		}
+		return failure
 	}
 	return nil
 }

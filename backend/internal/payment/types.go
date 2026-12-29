@@ -186,19 +186,21 @@ type PaymentNotification struct {
 
 // RefundRequest contains the parameters for requesting a refund.
 type RefundRequest struct {
-	TradeNo string
-	OrderID string
-	Amount  string // Refund amount formatted to 2 decimal places
-	Reason  string
+	AttemptID string // Stable identifier for this local refund attempt.
+	TradeNo   string
+	OrderID   string
+	Amount    string // Refund amount formatted to 2 decimal places
+	Reason    string
 }
 
 // RefundQueryRequest contains identifiers needed to query a previously
 // requested refund.
 type RefundQueryRequest struct {
-	TradeNo  string
-	OrderID  string
-	RefundID string
-	Amount   string
+	AttemptID string
+	TradeNo   string
+	OrderID   string
+	RefundID  string
+	Amount    string
 	// RequestedAt 为退款进入 pending 的时间；零值表示未知。
 	RequestedAt time.Time
 }

@@ -162,16 +162,6 @@ func TestQueryAndFinalizeRefundHeldDeductionWithoutBalanceDeduction(t *testing.T
 	require.Equal(t, 100.0, wallet.balance)
 }
 
-type successRefundProviderTestDouble struct {
-	refundProviderTestDouble
-	refundCalls int
-}
-
-func (p *successRefundProviderTestDouble) Refund(context.Context, payment.RefundRequest) (*payment.RefundResponse, error) {
-	p.refundCalls++
-	return &payment.RefundResponse{RefundID: "rf_retry", Status: payment.ProviderStatusSuccess}, nil
-}
-
 func countRefundAuditsForTest(t *testing.T, ctx context.Context, client *dbent.Client, orderID int64, action string) int {
 	t.Helper()
 	n, err := client.PaymentAuditLog.Query().
@@ -193,7 +183,8 @@ func TestFinalizeRefundFailedRecordsRollbackFailureWhenHeldDeductionCannotBeRetu
 		wallet.restoreCalls++
 		return errors.New("db unavailable")
 	}
-	restore := replacePaymentProviderFactoryForTest(t, &pendingRefundProviderTestDouble{queryStatus: payment.ProviderStatusFailed})
+	prov := &pendingRefundProviderTestDouble{queryStatus: payment.ProviderStatusFailed}
+	restore := replacePaymentProviderFactoryForTest(t, prov)
 	defer restore()
 	svc := &PaymentService{entClient: client, loadBalancer: &captureLoadBalancer{}, userRepo: repo}
 
@@ -210,19 +201,15 @@ func TestFinalizeRefundFailedRecordsRollbackFailureWhenHeldDeductionCannotBeRetu
 	require.Equal(t, 1, countRefundAuditsForTest(t, ctx, client, order.ID, "REFUND_ROLLBACK_FAILED"))
 	require.Equal(t, 1, countRefundAuditsForTest(t, ctx, client, order.ID, "REFUND_FAILED"))
 
-	// 扣减仍被保留：重试退款必须跳过扣减，否则同一笔退款会扣两次。
-	retryProvider := &successRefundProviderTestDouble{}
-	restoreRetry := replacePaymentProviderFactoryForTest(t, retryProvider)
-	defer restoreRetry()
+	// A legacy hold must be reconciled before starting another refund.
 	plan, early, err := svc.PrepareRefund(ctx, order.ID, 0, "retry", true, true)
 	require.NoError(t, err)
 	require.Nil(t, early)
-	retried, err := svc.ExecuteRefund(ctx, plan)
-	require.NoError(t, err)
-	require.True(t, retried.Success)
+	_, err = svc.ExecuteRefund(ctx, plan)
+	require.Equal(t, "REFUND_REVIEW_REQUIRED", infraerrors.Reason(err))
 	require.Zero(t, wallet.deductCalls)
 	require.Equal(t, 40.0, wallet.balance)
-	require.Equal(t, 1, retryProvider.refundCalls)
+	require.Zero(t, prov.refundCalls)
 }
 
 func TestFinalizeRefundFailedReturnsHeldDeductionAtomically(t *testing.T) {

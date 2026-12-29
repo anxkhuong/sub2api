@@ -149,6 +149,10 @@ export const adminPaymentAPI = {
     return apiClient.post<RefundResult>(`/admin/payment/orders/${id}/refund/query`)
   },
 
+  confirmRefund(id: number, data: { status: 'success' | 'failed'; reference: string; reason: string }) {
+    return apiClient.post<RefundResult>(`/admin/payment/orders/${id}/refund/confirm`, data)
+  },
+
   // ==================== Channels ====================
 
   /** Get all payment channels */

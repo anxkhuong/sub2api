@@ -294,10 +294,21 @@ distributed source set. Those require upstream network capacity, CDN/WAF
 filtering, provider firewall rules, and origin isolation. Avoid high-cardinality
 metrics or per-request database security logs during rejection storms.
 
-## OAuth linking
+## OAuth linking and refund recovery
 
 OAuth linking starts from the signed-in profile. People with an enrolled
 authenticator confirm the link using a current TOTP code. Other accounts
 confirm with their current password. The grant is short-lived, tied to the
 OAuth browser flow, and consumed once. OAuth sign-in checks enrolled
 authenticators before issuing application tokens.
+
+Refunds reserve balance and persist the attempt before calling the payment
+provider. Update every application replica before resuming refund operations
+so each replica can read the new attempt records. An interrupted or timed-out
+request remains pending. The order job
+queries the provider and finalizes a verified outcome without reissuing the
+refund. If the provider cannot resolve the attempt, use **Record provider
+outcome** in the order list after checking the provider dashboard. This
+action requires administrator TOTP and a verification note. A legacy order
+already stuck in `REFUNDING` may lack evidence of the original deduction.
+Reconcile both the provider and balance history before adjusting that order.

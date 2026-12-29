@@ -471,6 +471,9 @@ func (w *Wxpay) Refund(ctx context.Context, req payment.RefundRequest) (*payment
 	rs := refunddomestic.RefundsApiService{Client: c}
 	cur := wxpayCurrency
 	outRefundNo := wxpayRefundID(req.OrderID, req.Amount)
+	if req.AttemptID != "" {
+		outRefundNo = "sub2api-" + req.AttemptID
+	}
 	res, _, err := rs.Create(ctx, refunddomestic.CreateRequest{
 		OutTradeNo:  core.String(req.OrderID),
 		OutRefundNo: core.String(outRefundNo),
@@ -495,6 +498,9 @@ func (w *Wxpay) QueryRefund(ctx context.Context, req payment.RefundQueryRequest)
 	outRefundNo := strings.TrimSpace(req.RefundID)
 	if outRefundNo == "" {
 		outRefundNo = wxpayRefundID(req.OrderID, req.Amount)
+		if req.AttemptID != "" {
+			outRefundNo = "sub2api-" + req.AttemptID
+		}
 	}
 	if outRefundNo == "" {
 		return nil, fmt.Errorf("wxpay query refund: missing refund id")

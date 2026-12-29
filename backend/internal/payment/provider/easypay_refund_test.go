@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"unicode/utf8"
 
@@ -150,7 +151,7 @@ func TestEasyPayRefundResponseErrors(t *testing.T) {
 		body       string
 		want       string
 	}{
-		{name: "html response", statusCode: http.StatusOK, body: "<html>bad config</html>", want: "non-JSON response (HTTP 200): <html>bad config</html>"},
+		{name: "html response", statusCode: http.StatusOK, body: "<html>order not found</html>", want: "non-JSON response (HTTP 200): <html>order not found</html>"},
 		{name: "non json response", statusCode: http.StatusOK, body: "not json", want: "non-JSON response (HTTP 200): not json"},
 		{name: "non 2xx response", statusCode: http.StatusBadGateway, body: "bad gateway", want: "HTTP 502: bad gateway"},
 		{name: "empty response", statusCode: http.StatusOK, body: "", want: "empty response (HTTP 200): <empty>"},
@@ -159,7 +160,9 @@ func TestEasyPayRefundResponseErrors(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
+			var calls atomic.Int32
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				calls.Add(1)
 				w.WriteHeader(tt.statusCode)
 				_, _ = w.Write([]byte(tt.body))
 			}))
@@ -168,6 +171,7 @@ func TestEasyPayRefundResponseErrors(t *testing.T) {
 			provider := newTestEasyPay(t, server.URL)
 			_, err := provider.Refund(context.Background(), payment.RefundRequest{
 				OrderID: "out-456",
+				TradeNo: "trade-123",
 				Amount:  "1.50",
 			})
 			if err == nil {
@@ -175,6 +179,9 @@ func TestEasyPayRefundResponseErrors(t *testing.T) {
 			}
 			if !strings.Contains(err.Error(), tt.want) {
 				t.Fatalf("Refund error = %q, want substring %q", err.Error(), tt.want)
+			}
+			if calls.Load() != 1 {
+				t.Fatalf("refund attempts = %d, want 1 after an ambiguous response", calls.Load())
 			}
 		})
 	}
@@ -209,8 +216,12 @@ func TestEasyPayRefundSuccessCode(t *testing.T) {
 						if err != nil || resp == nil || resp.Status != payment.ProviderStatusSuccess {
 							t.Fatalf("Refund() = %+v, %v; want success", resp, err)
 						}
+					} else if code == "-1" {
+						if err == nil || resp == nil || resp.Status != payment.ProviderStatusFailed {
+							t.Fatalf("Refund() = %+v, %v; want explicit rejection", resp, err)
+						}
 					} else if err == nil || resp != nil {
-						t.Fatalf("Refund() = %+v, %v; want rejection", resp, err)
+						t.Fatalf("Refund() = %+v, %v; want unknown outcome", resp, err)
 					}
 				})
 			}

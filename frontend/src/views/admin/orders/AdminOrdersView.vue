@@ -46,10 +46,15 @@
               <Icon name="refresh" size="sm" />
               {{ t('payment.admin.retryRefund') }}
             </button>
-            <button v-else-if="row.status === 'REFUND_PENDING'" :disabled="refundQueryingIds.has(row.id)" @click="handleQueryRefund(row)" class="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-orange-600 hover:bg-orange-50 disabled:opacity-60 dark:text-orange-400 dark:hover:bg-orange-900/20">
-              <Icon name="refresh" size="sm" :class="refundQueryingIds.has(row.id) ? 'animate-spin' : ''" />
-              {{ t('payment.admin.queryRefundStatus') }}
-            </button>
+            <template v-else-if="row.status === 'REFUND_PENDING' || row.status === 'REFUNDING'">
+              <button :disabled="refundQueryingIds.has(row.id)" @click="handleQueryRefund(row)" class="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-orange-600 hover:bg-orange-50 disabled:opacity-60 dark:text-orange-400 dark:hover:bg-orange-900/20">
+                <Icon name="refresh" size="sm" :class="refundQueryingIds.has(row.id) ? 'animate-spin' : ''" />
+                {{ t('payment.admin.queryRefundStatus') }}
+              </button>
+              <button v-if="row.status === 'REFUND_PENDING'" type="button" class="btn btn-secondary btn-sm" @click="openRefundReview(row)">
+                {{ t('payment.admin.reviewRefund') }}
+              </button>
+            </template>
             <button v-else-if="row.payment_type !== 'vietqr' && (row.status === 'COMPLETED' || row.status === 'PARTIALLY_REFUNDED')" @click="openRefundDialog(row)" class="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-900/20">
               <Icon name="dollar" size="sm" />
               {{ t('payment.admin.refund') }}
@@ -61,6 +66,32 @@
     </div>
 
     <BankTransferReviewDialog v-if="showBankTransfers" @close="showBankTransfers = false" @reviewed="loadOrders" />
+    <BaseDialog :show="refundReviewOrder !== null" :title="t('payment.admin.reviewRefund')" width="normal" @close="closeRefundReview">
+      <form class="space-y-4" @submit.prevent="submitRefundReview">
+        <p class="text-sm text-gray-600 dark:text-gray-400">{{ t('payment.admin.reviewRefundHint') }}</p>
+        <label class="block text-sm">
+          {{ t('payment.admin.refundOutcome') }}
+          <select v-model="refundReview.status" required class="input mt-1">
+            <option value="" disabled>{{ t('payment.admin.refundOutcome') }}</option>
+            <option value="success">{{ t('payment.status.refunded') }}</option>
+            <option value="failed">{{ t('payment.status.refund_failed') }}</option>
+          </select>
+        </label>
+        <label class="block text-sm">
+          {{ t('payment.admin.refundProviderReference') }}
+          <input v-model.trim="refundReview.reference" :required="refundReview.status === 'success'" maxlength="128" class="input mt-1" />
+        </label>
+        <label class="block text-sm">
+          {{ t('payment.admin.refundReviewReason') }}
+          <textarea v-model.trim="refundReview.reason" required maxlength="500" rows="3" class="input mt-1" />
+        </label>
+        <div class="flex justify-end gap-2">
+          <button type="button" class="btn btn-secondary" :disabled="refundReviewSaving" @click="closeRefundReview">{{ t('common.cancel') }}</button>
+          <button type="submit" class="btn btn-primary" :disabled="refundReviewSaving">{{ t('common.confirm') }}</button>
+        </div>
+      </form>
+    </BaseDialog>
+    <TotpStepUpDialog :controller="refundReviewStepUp" />
 
     <!-- Order Detail Dialog -->
     <BaseDialog :show="showDetailDialog" :title="t('payment.admin.orderDetail')" width="wide" @close="showDetailDialog = false">
@@ -129,6 +160,8 @@ import type { PaymentOrder } from '@/types/payment'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import Pagination from '@/components/common/Pagination.vue'
 import BaseDialog from '@/components/common/BaseDialog.vue'
+import TotpStepUpDialog from '@/components/auth/TotpStepUpDialog.vue'
+import { isStepUpCancelled, useStepUp } from '@/composables/useStepUp'
 import Select from '@/components/common/Select.vue'
 import Icon from '@/components/icons/Icon.vue'
 import AdminRefundDialog from '@/components/admin/payment/AdminRefundDialog.vue'
@@ -161,6 +194,10 @@ const refundSubmitting = ref(false)
 const refundRequireForce = ref(false)
 const refundWarning = ref('')
 const refundQueryingIds = ref(new Set<number>())
+const refundReviewOrder = ref<PaymentOrder | null>(null)
+const refundReview = reactive({ status: '' as '' | 'success' | 'failed', reference: '', reason: '' })
+const refundReviewSaving = ref(false)
+const refundReviewStepUp = useStepUp()
 const orderAuditLogs = ref<AuditLog[]>([])
 const creditedAmountSymbol = currencySymbol('USD')
 
@@ -308,6 +345,32 @@ async function handleQueryRefund(order: PaymentOrder) {
     const next = new Set(refundQueryingIds.value)
     next.delete(order.id)
     refundQueryingIds.value = next
+  }
+}
+
+function openRefundReview(order: PaymentOrder) {
+  Object.assign(refundReview, { status: '', reference: '', reason: '' })
+  refundReviewOrder.value = order
+}
+
+function closeRefundReview() {
+  if (!refundReviewSaving.value) refundReviewOrder.value = null
+}
+
+async function submitRefundReview() {
+  const order = refundReviewOrder.value
+  const { status, reference, reason } = refundReview
+  if (!order || !status || !reason || refundReviewSaving.value) return
+  refundReviewSaving.value = true
+  try {
+    await refundReviewStepUp.run(() => adminPaymentAPI.confirmRefund(order.id, { status, reference, reason }))
+    refundReviewOrder.value = null
+    appStore.showSuccess(t('common.success'))
+    await loadOrders()
+  } catch (err: unknown) {
+    if (!isStepUpCancelled(err)) appStore.showError(extractI18nErrorMessage(err, t, 'payment.errors', t('common.error')))
+  } finally {
+    refundReviewSaving.value = false
   }
 }
 

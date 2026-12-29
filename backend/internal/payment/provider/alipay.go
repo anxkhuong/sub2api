@@ -349,6 +349,9 @@ func (a *Alipay) Refund(ctx context.Context, req payment.RefundRequest) (*paymen
 	}
 
 	outRequestNo := fmt.Sprintf("%s%s%s", req.OrderID, alipayRefundRequestSep, alipayRefundRequestNoSuffix(req.Amount))
+	if req.AttemptID != "" {
+		outRequestNo = "sub2api-" + req.AttemptID
+	}
 	result, err := alipayTradeRefund(ctx, client, alipay.TradeRefund{
 		OutTradeNo:   req.OrderID,
 		RefundAmount: req.Amount,
@@ -391,8 +394,12 @@ func alipayRefundRequestNoSuffix(amount string) string {
 func (a *Alipay) QueryRefund(ctx context.Context, req payment.RefundQueryRequest) (*payment.RefundResponse, error) {
 	orderID := strings.TrimSpace(req.OrderID)
 	outRequestNo := strings.TrimSpace(req.RefundID)
+	if req.AttemptID != "" && outRequestNo == "" {
+		outRequestNo = "sub2api-" + req.AttemptID
+	}
 	// 旧版本把支付宝交易号记为 RefundID，无法据此查询退款请求，只能人工核实。
-	if orderID == "" || !strings.HasPrefix(outRequestNo, orderID+alipayRefundRequestSep) {
+	if orderID == "" || (req.AttemptID == "" && !strings.HasPrefix(outRequestNo, orderID+alipayRefundRequestSep)) ||
+		(req.AttemptID != "" && outRequestNo != "sub2api-"+req.AttemptID) {
 		return nil, infraerrors.BadRequest("REFUND_QUERY_UNSUPPORTED", "this refund was issued without a queryable refund request number; please verify manually")
 	}
 	client, err := a.getClient()

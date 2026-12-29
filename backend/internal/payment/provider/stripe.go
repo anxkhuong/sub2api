@@ -231,6 +231,10 @@ func (s *Stripe) Refund(ctx context.Context, req payment.RefundRequest) (*paymen
 		Reason:        stripe.String(string(stripe.RefundReasonRequestedByCustomer)),
 	}
 	params.SetIdempotencyKey(fmt.Sprintf("re-%s-%d", req.OrderID, amountInMinorUnit))
+	if req.AttemptID != "" {
+		params.SetIdempotencyKey("sub2api-refund-" + req.AttemptID)
+		params.AddMetadata("sub2api_refund_attempt", req.AttemptID)
+	}
 	params.Context = ctx
 
 	r, err := s.sc.V1Refunds.Create(ctx, params)
@@ -238,14 +242,9 @@ func (s *Stripe) Refund(ctx context.Context, req payment.RefundRequest) (*paymen
 		return nil, fmt.Errorf("stripe refund: %w", err)
 	}
 
-	refundStatus := payment.ProviderStatusPending
-	if r.Status == stripe.RefundStatusSucceeded {
-		refundStatus = payment.ProviderStatusSuccess
-	}
-
 	return &payment.RefundResponse{
 		RefundID: r.ID,
-		Status:   refundStatus,
+		Status:   stripeRefundProviderStatus(r.Status),
 	}, nil
 }
 
@@ -267,16 +266,21 @@ func (s *Stripe) QueryRefund(ctx context.Context, req payment.RefundQueryRequest
 			return nil, fmt.Errorf("stripe query refund: missing payment intent id")
 		}
 		params := &stripe.RefundListParams{PaymentIntent: stripe.String(tradeNo)}
-		params.Limit = stripe.Int64(1)
-		list := s.sc.V1Refunds.List(ctx, params)
-		if list.Err() != nil {
-			return nil, fmt.Errorf("stripe query refund: %w", list.Err())
+		if req.AttemptID == "" {
+			params.Limit = stripe.Int64(1)
 		}
-		refunds := list.Data()
-		if len(refunds) == 0 {
-			return nil, fmt.Errorf("stripe query refund: no refund found")
+		for candidate, listErr := range s.sc.V1Refunds.List(ctx, params).All(ctx) {
+			if listErr != nil {
+				return nil, fmt.Errorf("stripe query refund: %w", listErr)
+			}
+			if req.AttemptID == "" || candidate.Metadata["sub2api_refund_attempt"] == req.AttemptID {
+				r = candidate
+				break
+			}
 		}
-		r = refunds[0]
+	}
+	if r == nil || (req.AttemptID != "" && r.Metadata["sub2api_refund_attempt"] != req.AttemptID) {
+		return nil, fmt.Errorf("stripe query refund: no result for this refund attempt")
 	}
 
 	return &payment.RefundResponse{RefundID: r.ID, Status: stripeRefundProviderStatus(r.Status)}, nil
