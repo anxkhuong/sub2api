@@ -297,6 +297,10 @@ func (s *adminServiceImpl) ScopedAdminWrite(ctx context.Context, id int64, actio
 		}
 		// 受限更新按已授权字段补丁合并，避免上游完整编辑语义删除未授予的连接配置。
 		if input.Credentials != nil {
+			if base, ok := input.Credentials["base_url"]; ok && base != a.GetCredential("base_url") {
+				return nil, infraerrors.Forbidden("SCOPED_ACCOUNT_ORIGIN_CHANGE_FORBIDDEN",
+					"Only an administrator session can change the upstream URL of an existing account")
+			}
 			merged := maps.Clone(a.Credentials)
 			if merged == nil {
 				merged = make(map[string]any)

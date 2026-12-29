@@ -81,6 +81,9 @@ func TestScopedAdminWriteModelMappingEnforcesScopeAndPreservesCredentials(t *tes
 		_, err = admin.ScopedAdminWrite(ctx, 101, "", fields(forbidden), nil)
 		require.Equal(t, 403, infraerrors.Code(err), "模型权限不能混写凭证或网络")
 	}
+	_, err = admin.ScopedAdminWrite(ctxFor("accounts.network", "accounts.credentials"), 101, "",
+		fields(`{"credentials":{"base_url":"https://other.example"}}`), nil)
+	require.Equal(t, "SCOPED_ACCOUNT_ORIGIN_CHANGE_FORBIDDEN", infraerrors.Reason(err))
 	for _, mapping := range []string{`{"gpt-6":"gpt-6","alias":"gpt-6"}`, `{}`, `null`} {
 		_, err = admin.ScopedAdminWrite(ctx, 101, "", fields(`{"credentials":{"model_mapping":`+mapping+`}}`), nil)
 		require.NoError(t, err)
