@@ -8050,6 +8050,9 @@
                       class="input"
                       :placeholder="t('admin.settings.payment.noLimit')"
                     />
+                    <p class="input-hint">
+                      {{ t("admin.settings.payment.dailyLimitCreditHint") }}
+                    </p>
                   </div>
                   <div>
                     <label class="input-label">{{
@@ -12675,8 +12678,8 @@ function togglePaymentType(type: string) {
     form.payment_enabled_types = form.payment_enabled_types.filter(
       (t) => t !== type,
     );
-    // Disable all provider instances matching this type
-    disableProvidersByType(type);
+    // The server checks the saved VietQR switch independently of its instances.
+    if (type !== "vietqr") disableProvidersByType(type);
   } else {
     form.payment_enabled_types = [...form.payment_enabled_types, type];
   }
@@ -12897,17 +12900,19 @@ async function handleSaveProvider(payload: Partial<ProviderInstance>) {
       return;
     }
 
-    if (editingProvider.value) {
-      await adminAPI.payment.updateProvider(editingProvider.value.id, payload);
-    } else {
-      await adminAPI.payment.createProvider(payload);
-    }
+    const editingID = editingProvider.value?.id;
+    await settingsStepUp.run(() =>
+      editingID === undefined
+        ? adminAPI.payment.createProvider(payload)
+        : adminAPI.payment.updateProvider(editingID, payload),
+    );
     showProviderDialog.value = false;
     // Reload full list (API returns decrypted/formatted data with correct sort order)
     await loadProviders();
     // Auto-save settings so provider changes take effect immediately
     await saveSettings();
   } catch (err: unknown) {
+    if (isStepUpCancelled(err)) return;
     appStore.showError(extractI18nErrorMessage(err, t, "payment.errors", t("common.error")));
   } finally {
     providerSaving.value = false;
@@ -12943,9 +12948,10 @@ async function handleToggleField(
     payload.allow_user_refund = false;
   }
   try {
-    await adminAPI.payment.updateProvider(provider.id, payload);
+    await settingsStepUp.run(() => adminAPI.payment.updateProvider(provider.id, payload));
     await loadProviders();
   } catch (err: unknown) {
+    if (isStepUpCancelled(err)) return;
     appStore.showError(extractI18nErrorMessage(err, t, "payment.errors", t("common.error")));
   }
 }
@@ -13002,13 +13008,15 @@ async function handleReorderProviders(
 }
 
 async function handleDeleteProvider() {
-  if (!deletingProviderId.value) return;
+  const id = deletingProviderId.value;
+  if (!id) return;
   try {
-    await adminAPI.payment.deleteProvider(deletingProviderId.value);
+    await settingsStepUp.run(() => adminAPI.payment.deleteProvider(id));
     appStore.showSuccess(t("common.deleted"));
     showDeleteProviderDialog.value = false;
     loadProviders();
   } catch (err: unknown) {
+    if (isStepUpCancelled(err)) return;
     appStore.showError(extractI18nErrorMessage(err, t, "payment.errors", t("common.error")));
   }
 }

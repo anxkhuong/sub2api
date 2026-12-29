@@ -78,10 +78,11 @@ export const adminPaymentAPI = {
     })
   },
 
-  reviewBankTransfer(id: string, orderCode: string, dismiss: boolean) {
+  reviewBankTransfer(id: string, orderCode: string, dismiss: boolean, note: string) {
     return apiClient.post('/admin/payment/bank-transfers/' + encodeURIComponent(id) + '/review', {
       order_code: orderCode,
       dismiss,
+      note,
     })
   },
 

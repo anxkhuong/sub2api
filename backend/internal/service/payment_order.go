@@ -11,8 +11,10 @@ import (
 	"strings"
 	"time"
 
+	"entgo.io/ent/dialect"
 	dbent "github.com/Wei-Shaw/sub2api/ent"
 	"github.com/Wei-Shaw/sub2api/ent/paymentorder"
+	entuser "github.com/Wei-Shaw/sub2api/ent/user"
 	"github.com/Wei-Shaw/sub2api/internal/payment"
 	"github.com/Wei-Shaw/sub2api/internal/payment/provider"
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
@@ -126,7 +128,7 @@ func (s *PaymentService) CreateOrder(ctx context.Context, req CreateOrderRequest
 	if oauthResp != nil {
 		return oauthResp, nil
 	}
-	order, err := s.createOrderInTx(ctx, req, user, plan, cfg, orderAmount, limitAmount, feeRate, payAmount, bonusAmount, sel)
+	order, err := s.createOrderInTx(ctx, req, user, plan, cfg, orderAmount, feeRate, payAmount, bonusAmount, sel)
 	if err != nil {
 		return nil, err
 	}
@@ -180,31 +182,45 @@ func (s *PaymentService) validateSubOrder(ctx context.Context, req CreateOrderRe
 	return plan, nil
 }
 
-func (s *PaymentService) createOrderInTx(ctx context.Context, req CreateOrderRequest, user *User, plan *dbent.SubscriptionPlan, cfg *PaymentConfig, orderAmount, limitAmount, feeRate, payAmount, bonusAmount float64, sel *payment.InstanceSelection) (*dbent.PaymentOrder, error) {
+func (s *PaymentService) createOrderInTx(ctx context.Context, req CreateOrderRequest, user *User, plan *dbent.SubscriptionPlan, cfg *PaymentConfig, orderAmount, feeRate, payAmount, bonusAmount float64, sel *payment.InstanceSelection) (*dbent.PaymentOrder, error) {
 	tx, err := s.entClient.Tx(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("begin transaction: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
-	if err := s.checkPendingLimit(ctx, tx, req.UserID, cfg.MaxPendingOrders); err != nil {
+	if err := lockPaymentQuotaUser(ctx, tx.Client(), req.UserID); err != nil {
 		return nil, err
 	}
-	if err := s.checkDailyLimit(ctx, tx, req.UserID, limitAmount, cfg.DailyLimit); err != nil {
+	now := time.Now()
+	if err := s.checkPendingLimit(ctx, tx, req.UserID, cfg.MaxPendingOrders, now); err != nil {
 		return nil, err
+	}
+	if err := checkDailyPaymentLimit(ctx, tx.Client(), req.UserID, 0, orderAmount, cfg.DailyLimit, now); err != nil {
+		return nil, err
+	}
+	if req.PaymentType == payment.TypeVietQR {
+		instanceID, err := strconv.ParseInt(sel.InstanceID, 10, 64)
+		if err != nil {
+			return nil, fmt.Errorf("invalid VietQR provider instance: %w", err)
+		}
+		available, err := payment.VietQRInstanceHasCapacity(ctx, tx.Client(), instanceID, payAmount, now, 0)
+		if err != nil {
+			return nil, fmt.Errorf("reserve VietQR provider capacity: %w", err)
+		}
+		if !available {
+			return nil, infraerrors.TooManyRequests("NO_AVAILABLE_INSTANCE", "no_available_instance")
+		}
 	}
 	tm := cfg.OrderTimeoutMin
 	if tm <= 0 {
 		tm = defaultOrderTimeoutMin
 	}
-	exp := time.Now().Add(time.Duration(tm) * time.Minute)
+	exp := now.Add(time.Duration(tm) * time.Minute)
 	outTradeNo, err := s.allocateOutTradeNo(ctx, tx, req.PaymentType)
 	if err != nil {
 		return nil, err
 	}
 	providerSnapshot := buildPaymentOrderProviderSnapshot(sel, req)
-	if req.PaymentType == payment.TypeVietQR {
-		providerSnapshot["limit_amount"] = strconv.FormatFloat(limitAmount, 'f', -1, 64)
-	}
 	selectedInstanceID := ""
 	selectedProviderKey := ""
 	if sel != nil {
@@ -289,11 +305,24 @@ func (s *PaymentService) allocateOutTradeNo(ctx context.Context, tx *dbent.Tx, p
 	return "", fmt.Errorf("generate unique out_trade_no: exhausted %d attempts", maxAttempts)
 }
 
-func (s *PaymentService) checkPendingLimit(ctx context.Context, tx *dbent.Tx, userID int64, max int) error {
+func lockPaymentQuotaUser(ctx context.Context, client *dbent.Client, userID int64) error {
+	query := client.User.Query().Where(entuser.IDEQ(userID))
+	if client.Driver().Dialect() == dialect.Postgres {
+		query.ForUpdate()
+	}
+	if _, err := query.OnlyID(ctx); err != nil {
+		return fmt.Errorf("lock payment quotas for user: %w", err)
+	}
+	return nil
+}
+
+func (s *PaymentService) checkPendingLimit(ctx context.Context, tx *dbent.Tx, userID int64, max int, now time.Time) error {
 	if max <= 0 {
 		max = defaultMaxPendingOrders
 	}
-	c, err := tx.PaymentOrder.Query().Where(paymentorder.UserIDEQ(userID), paymentorder.StatusEQ(OrderStatusPending)).Count(ctx)
+	c, err := tx.PaymentOrder.Query().Where(
+		paymentorder.UserIDEQ(userID), paymentorder.StatusEQ(OrderStatusPending), paymentorder.ExpiresAtGT(now),
+	).Count(ctx)
 	if err != nil {
 		return fmt.Errorf("count pending orders: %w", err)
 	}
@@ -372,34 +401,28 @@ func paymentOrderSnapshotWxpayAppID(sel *payment.InstanceSelection, req CreateOr
 	return strings.TrimSpace(sel.Config["appId"])
 }
 
-func (s *PaymentService) checkDailyLimit(ctx context.Context, tx *dbent.Tx, userID int64, amount, limit float64) error {
+func checkDailyPaymentLimit(ctx context.Context, client *dbent.Client, userID, settlingOrderID int64, amount, limit float64, now time.Time) error {
+	if math.IsNaN(limit) || math.IsInf(limit, 0) {
+		return fmt.Errorf("daily payment limit must be finite")
+	}
 	if limit <= 0 {
 		return nil
 	}
-	ts := psStartOfDayUTC(time.Now())
-	orders, err := tx.PaymentOrder.Query().Where(paymentorder.UserIDEQ(userID), paymentorder.StatusIn(OrderStatusPaid, OrderStatusRecharging, OrderStatusCompleted), paymentorder.PaidAtGTE(ts)).All(ctx)
+	orders, err := client.PaymentOrder.Query().Where(paymentorder.UserIDEQ(userID),
+		paymentorder.IDNEQ(settlingOrderID), payment.ReservedOrPaidToday(now)).
+		Select(paymentorder.FieldAmount).All(ctx)
 	if err != nil {
 		return fmt.Errorf("query daily usage: %w", err)
 	}
-	var used float64
+	// Amount is the balance credit or the subscription price before gateway conversion.
+	used := decimal.Zero
 	for _, o := range orders {
-		if o.OrderType == payment.OrderTypeBalance {
-			if o.PaymentType == payment.TypeVietQR {
-				base, err := strconv.ParseFloat(psSnapshotStringValue(o.ProviderSnapshot["limit_amount"]), 64)
-				if err != nil {
-					return fmt.Errorf("read VietQR order %d limit amount: %w", o.ID, err)
-				}
-				used += base
-			} else {
-				used += o.PayAmount
-			}
-			continue
-		}
-		used += o.Amount
+		used = used.Add(decimal.NewFromFloat(o.Amount))
 	}
-	if used+amount > limit {
+	if used.Add(decimal.NewFromFloat(amount)).GreaterThan(decimal.NewFromFloat(limit)) {
+		remaining := decimal.Max(decimal.Zero, decimal.NewFromFloat(limit).Sub(used))
 		return infraerrors.TooManyRequests("DAILY_LIMIT_EXCEEDED", "daily_limit_exceeded").
-			WithMetadata(map[string]string{"remaining": fmt.Sprintf("%.2f", math.Max(0, limit-used))})
+			WithMetadata(map[string]string{"remaining": remaining.StringFixed(2)})
 	}
 	return nil
 }

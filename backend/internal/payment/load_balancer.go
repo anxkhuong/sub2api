@@ -98,7 +98,10 @@ func (lb *DefaultLoadBalancer) SelectInstance(
 	}
 
 	// Step 2: batch-fetch daily usage for all candidates.
-	candidates := lb.attachDailyUsage(ctx, instances)
+	candidates, err := lb.attachDailyUsage(ctx, instances, paymentType)
+	if err != nil {
+		return nil, err
+	}
 
 	// Step 3: filter by limits.
 	available := filterByLimits(candidates, paymentType, orderAmount)
@@ -172,7 +175,8 @@ func (lb *DefaultLoadBalancer) queryEnabledInstances(
 func (lb *DefaultLoadBalancer) attachDailyUsage(
 	ctx context.Context,
 	instances []*dbent.PaymentProviderInstance,
-) []instanceCandidate {
+	paymentType PaymentType,
+) ([]instanceCandidate, error) {
 	todayStart := startOfDay(time.Now())
 
 	// Collect instance IDs.
@@ -187,19 +191,20 @@ func (lb *DefaultLoadBalancer) attachDailyUsage(
 		Sum        float64 `json:"sum"`
 	}
 	var rows []row
+	usage := paymentorder.And(paymentorder.StatusIn(OrderStatusPending, OrderStatusPaid, OrderStatusCompleted, OrderStatusRecharging),
+		paymentorder.CreatedAtGTE(todayStart))
+	if paymentType == TypeVietQR {
+		usage = ReservedOrPaidToday(time.Now())
+	}
 	err := lb.db.PaymentOrder.Query().
-		Where(
-			paymentorder.ProviderInstanceIDIn(ids...),
-			paymentorder.StatusIn(
-				OrderStatusPending, OrderStatusPaid,
-				OrderStatusCompleted, OrderStatusRecharging,
-			),
-			paymentorder.CreatedAtGTE(todayStart),
-		).
+		Where(paymentorder.ProviderInstanceIDIn(ids...), usage).
 		GroupBy(paymentorder.FieldProviderInstanceID).
 		Aggregate(dbent.Sum(paymentorder.FieldPayAmount)).
 		Scan(ctx, &rows)
 	if err != nil {
+		if paymentType == TypeVietQR {
+			return nil, fmt.Errorf("read VietQR daily usage: %w", err)
+		}
 		slog.Warn("batch daily usage query failed, treating all as zero", "error", err)
 	}
 
@@ -215,7 +220,7 @@ func (lb *DefaultLoadBalancer) attachDailyUsage(
 			dailyUsed: usageMap[fmt.Sprintf("%d", inst.ID)],
 		}
 	}
-	return candidates
+	return candidates, nil
 }
 
 // filterByLimits removes instances that cannot accommodate the order:

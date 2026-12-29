@@ -5,11 +5,13 @@ import (
 	"crypto/rand"
 	"fmt"
 	"math/big"
+	"os"
 	"regexp"
 	"strconv"
 	"strings"
 
 	"github.com/Wei-Shaw/sub2api/internal/payment"
+	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
 )
 
 const vietQRAlphabet = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"
@@ -28,8 +30,15 @@ type VietQR struct {
 
 func NewVietQR(config map[string]string) (*VietQR, error) {
 	bin, account := strings.TrimSpace(config["bankBin"]), strings.TrimSpace(config["accountNumber"])
-	if !vietQRBINPattern.MatchString(bin) || !vietQRAccountPattern.MatchString(account) {
-		return nil, fmt.Errorf("VietQR requires a six-digit bank BIN and a numeric account number")
+	approvedBIN := strings.TrimSpace(os.Getenv("BANK_VIETQR_BENEFICIARY_BIN"))
+	approvedAccount := strings.TrimSpace(os.Getenv("BANK_VIETQR_BENEFICIARY_ACCOUNT"))
+	if !vietQRBINPattern.MatchString(approvedBIN) || !vietQRAccountPattern.MatchString(approvedAccount) {
+		return nil, infraerrors.ServiceUnavailable("VIETQR_BENEFICIARY_NOT_CONFIGURED",
+			"configure BANK_VIETQR_BENEFICIARY_BIN and BANK_VIETQR_BENEFICIARY_ACCOUNT with the account monitored by the bank worker")
+	}
+	if bin != approvedBIN || account != approvedAccount {
+		return nil, infraerrors.BadRequest("VIETQR_BENEFICIARY_MISMATCH",
+			"VietQR beneficiary must match the account approved in the deployment configuration")
 	}
 	if VietQRExchangeRate(config) <= 0 {
 		return nil, fmt.Errorf("VietQR requires a positive VND per USD exchange rate")

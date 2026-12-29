@@ -2,13 +2,40 @@ package admin
 
 import (
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
 	dbent "github.com/Wei-Shaw/sub2api/ent"
 	"github.com/Wei-Shaw/sub2api/internal/service"
+	"github.com/gin-gonic/gin"
+	"github.com/stretchr/testify/require"
 )
+
+func TestVietQRSensitivePaymentHandlersRejectMachineCredentials(t *testing.T) {
+	h := &PaymentHandler{}
+	for _, tt := range []struct {
+		name   string
+		body   string
+		handle gin.HandlerFunc
+	}{
+		{"create provider", `{"provider_key":"vietqr"}`, h.CreateProvider},
+		{"review transfer", `{"dismiss":true,"note":"Checked bank statement"}`, h.ReviewBankTransfer},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			rec := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(rec)
+			c.Request = httptest.NewRequest(http.MethodPost, "/", strings.NewReader(tt.body))
+			c.Request.Header.Set("Content-Type", "application/json")
+			c.Set("auth_method", service.AuditAuthMethodAdminAPIKey)
+			tt.handle(c)
+			require.Equal(t, http.StatusForbidden, rec.Code)
+			require.Contains(t, rec.Body.String(), "STEP_UP_ADMIN_API_KEY_FORBIDDEN")
+		})
+	}
+}
 
 func TestSanitizeAdminPaymentOrderForResponseAddsCurrency(t *testing.T) {
 	now := time.Now()

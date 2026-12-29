@@ -42,6 +42,8 @@ services:
       - BANK_WEBHOOK_SITE_ID=${BANK_WEBHOOK_SITE_ID:-}
       - BANK_WEBHOOK_ORDER_PREFIX=${BANK_WEBHOOK_ORDER_PREFIX:-}
       - BANK_WEBHOOK_PUBLIC_KEY=${BANK_WEBHOOK_PUBLIC_KEY:-}
+      - BANK_VIETQR_BENEFICIARY_BIN=${BANK_VIETQR_BENEFICIARY_BIN:-}
+      - BANK_VIETQR_BENEFICIARY_ACCOUNT=${BANK_VIETQR_BENEFICIARY_ACCOUNT:-}
       # =======================================================================
       # Auto Setup (REQUIRED for Docker deployment)
       # =======================================================================

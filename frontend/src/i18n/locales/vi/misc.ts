@@ -434,6 +434,8 @@ export default {
       alipayMobileOpenHint: "Cho phép trang hiện thời mở ứng dụng trả Ali hoặc thử lại từ trình duyệt hệ thống.",
       // Structured error codes (reason strings from backend ApplicationError)
       PAYMENT_DISABLED: "Hệ thống thanh toán bị vô hiệu hóa.",
+      PAYMENT_METHOD_DISABLED: "VietQR đã dừng nhận đơn mới.",
+      BANK_TRANSFER_REVIEW_NOTE_REQUIRED: "Nhập lý do xử lý từ 1 đến 500 ký tự.",
       USER_INACTIVE: "Tài khoản của anh đã bị vô hiệu hóa.",
       BALANCE_PAYMENT_DISABLED: "Việc nạp lại số dư đã bị tắt.",
       INVALID_AMOUNT: "Không hợp lệ.",

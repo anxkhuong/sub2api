@@ -35,6 +35,18 @@ func (s *PaymentConfigService) ListProviderInstances(ctx context.Context) ([]*db
 	return s.entClient.PaymentProviderInstance.Query().Order(paymentproviderinstance.BySortOrder()).All(ctx)
 }
 
+func (s *PaymentConfigService) GetProviderInstanceKey(ctx context.Context, id int64) (string, error) {
+	inst, err := s.entClient.PaymentProviderInstance.Query().Where(paymentproviderinstance.IDEQ(id)).
+		Select(paymentproviderinstance.FieldProviderKey).Only(ctx)
+	if dbent.IsNotFound(err) {
+		return "", infraerrors.NotFound("NOT_FOUND", "payment provider instance not found")
+	}
+	if err != nil {
+		return "", err
+	}
+	return inst.ProviderKey, nil
+}
+
 // ProviderInstanceResponse is the API response for a provider instance.
 type ProviderInstanceResponse struct {
 	ID              int64             `json:"id"`

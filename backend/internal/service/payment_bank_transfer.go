@@ -3,14 +3,19 @@ package service
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
+	"entgo.io/ent/dialect"
 	entsql "entgo.io/ent/dialect/sql"
 	dbent "github.com/Wei-Shaw/sub2api/ent"
 	"github.com/Wei-Shaw/sub2api/ent/paymentorder"
+	"github.com/Wei-Shaw/sub2api/ent/setting"
 	"github.com/Wei-Shaw/sub2api/internal/payment"
 	"github.com/Wei-Shaw/sub2api/internal/payment/provider"
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
@@ -24,6 +29,12 @@ type BankTransferReview struct {
 	BalanceOK  bool      `json:"balance_ok"`
 	OccurredAt time.Time `json:"occurred_at"`
 	Reason     string    `json:"reason"`
+}
+
+type bankTransferDecision struct {
+	adminID      int64
+	note         string
+	originalCode string
 }
 
 func (s *PaymentService) ReceiveBankTransfer(ctx context.Context, transfer *provider.BankTransfer, prefix string) error {
@@ -62,7 +73,7 @@ func (s *PaymentService) ReceiveBankTransfer(ctx context.Context, transfer *prov
 		case !provider.IsVietQRReference(transfer.Code) || !strings.HasPrefix(transfer.Code, prefix):
 			reason = "unmatched_code"
 		default:
-			orderID, reason, err = s.matchBankTransfer(ctx, client, transfer.ID, transfer.Code, transfer.Amount, occurredAt)
+			orderID, reason, err = s.matchBankTransfer(ctx, client, transfer.ID, transfer.Code, transfer.Amount, occurredAt, nil)
 		}
 		if err == nil && reason != "" {
 			err = client.Driver().Exec(ctx, `UPDATE vietqr_bank_transfers SET reason = $2 WHERE id = $1`,
@@ -92,9 +103,14 @@ func bankTransferMatchedOrder(ctx context.Context, client *dbent.Client, id stri
 	return rows.Scan(orderID)
 }
 
-func (s *PaymentService) matchBankTransfer(ctx context.Context, client *dbent.Client, id, code string, amount int64, occurredAt time.Time) (int64, string, error) {
-	order, err := client.PaymentOrder.Query().
-		Where(paymentorder.OutTradeNoEQ(code), paymentorder.ProviderKeyEQ(payment.TypeVietQR)).Only(ctx)
+func (s *PaymentService) matchBankTransfer(ctx context.Context, client *dbent.Client, id, code string, amount int64, occurredAt time.Time, decision *bankTransferDecision) (int64, string, error) {
+	query := client.PaymentOrder.Query().
+		Where(paymentorder.OutTradeNoEQ(code), paymentorder.ProviderKeyEQ(payment.TypeVietQR))
+	if client.Driver().Dialect() == dialect.Postgres {
+		// Fulfillment also locks the order before touching the user's balance.
+		query.ForUpdate()
+	}
+	order, err := query.Only(ctx)
 	switch {
 	case dbent.IsNotFound(err):
 		return 0, "unmatched_code", nil
@@ -105,9 +121,37 @@ func (s *PaymentService) matchBankTransfer(ctx context.Context, client *dbent.Cl
 	case float64(amount) != order.PayAmount:
 		return 0, "amount_mismatch", nil
 	}
+	statuses := []string{OrderStatusPending, OrderStatusExpired}
+	switch order.Status {
+	case OrderStatusCancelled:
+		if decision == nil {
+			return 0, "order_cancelled", nil
+		}
+		statuses = append(statuses, OrderStatusCancelled)
+	case OrderStatusPending, OrderStatusExpired:
+	default:
+		return 0, "order_unavailable", nil
+	}
+	// The bank reports whole seconds. Use the transfer time, not webhook arrival.
+	if decision == nil && occurredAt.Unix() > order.ExpiresAt.Unix() {
+		return 0, "transfer_after_expiry", nil
+	}
+	if err := lockPaymentQuotaUser(ctx, client, order.UserID); err != nil {
+		if dbent.IsNotFound(err) {
+			return 0, "order_unavailable", nil
+		}
+		return 0, "", err
+	}
+	now := time.Now()
+	if decision == nil {
+		reason, err := checkBankSettlementCapacity(ctx, client, order, now)
+		if err != nil || reason != "" {
+			return 0, reason, err
+		}
+	}
 	updated, err := client.PaymentOrder.Update().
-		Where(paymentorder.IDEQ(order.ID), paymentorder.StatusIn(OrderStatusPending, OrderStatusCancelled, OrderStatusExpired)).
-		SetStatus(OrderStatusPaid).SetPaymentTradeNo(id).SetPaidAt(time.Now()).ClearFailedAt().ClearFailedReason().Save(ctx)
+		Where(paymentorder.IDEQ(order.ID), paymentorder.StatusIn(statuses...)).
+		SetStatus(OrderStatusPaid).SetPaymentTradeNo(id).SetPaidAt(now).ClearFailedAt().ClearFailedReason().Save(ctx)
 	if err != nil {
 		return 0, "", err
 	}
@@ -116,16 +160,61 @@ func (s *PaymentService) matchBankTransfer(ctx context.Context, client *dbent.Cl
 	}
 	var result sql.Result
 	if err := client.Driver().Exec(ctx, `
-		UPDATE vietqr_bank_transfers SET status = 'matched', order_id = $2, reason = '' WHERE id = $1`,
+		UPDATE vietqr_bank_transfers SET status = 'matched', order_id = $2 WHERE id = $1`,
 		[]any{id, order.ID}, &result); err != nil {
 		return 0, "", err
 	}
+	operator := payment.TypeVietQR
+	detail := fmt.Sprintf("Bank transfer %s, %d VND", id, amount)
+	if decision != nil {
+		operator = fmt.Sprintf("admin:%d", decision.adminID)
+		data, err := json.Marshal(map[string]any{
+			"bank_transfer_id": id, "amount_vnd": amount, "original_code": decision.originalCode,
+			"order_code": code, "review_note": decision.note,
+		})
+		if err != nil {
+			return 0, "", err
+		}
+		detail = string(data)
+	}
 	if _, err := client.PaymentAuditLog.Create().
-		SetOrderID(fmt.Sprint(order.ID)).SetAction("ORDER_PAID").SetOperator(payment.TypeVietQR).
-		SetDetail(fmt.Sprintf("Bank transfer %s, %d VND", id, amount)).Save(ctx); err != nil {
+		SetOrderID(fmt.Sprint(order.ID)).SetAction("ORDER_PAID").SetOperator(operator).
+		SetDetail(detail).Save(ctx); err != nil {
 		return 0, "", err
 	}
 	return order.ID, "", nil
+}
+
+func checkBankSettlementCapacity(ctx context.Context, client *dbent.Client, order *dbent.PaymentOrder, now time.Time) (string, error) {
+	limit := 0.0
+	cfg, err := client.Setting.Query().Where(setting.KeyEQ(SettingDailyRechargeLimit)).Only(ctx)
+	if err != nil && !dbent.IsNotFound(err) {
+		return "", err
+	}
+	if cfg != nil {
+		limit = pcParseFloat(cfg.Value, 0)
+	}
+	if err := checkDailyPaymentLimit(ctx, client, order.UserID, order.ID, order.Amount, limit, now); err != nil {
+		if infraerrors.Reason(err) == "DAILY_LIMIT_EXCEEDED" {
+			return "daily_limit_exceeded", nil
+		}
+		return "", err
+	}
+	if order.ProviderInstanceID == nil {
+		return "provider_unavailable", nil
+	}
+	instanceID, err := strconv.ParseInt(*order.ProviderInstanceID, 10, 64)
+	if err != nil {
+		return "provider_unavailable", nil
+	}
+	available, err := payment.VietQRInstanceHasCapacity(ctx, client, instanceID, order.PayAmount, now, order.ID)
+	if err != nil {
+		return "", err
+	}
+	if !available {
+		return "provider_capacity_unavailable", nil
+	}
+	return "", nil
 }
 
 func (s *PaymentService) fulfillBankTransfer(ctx context.Context, orderID int64) error {
@@ -182,7 +271,11 @@ func (s *PaymentService) ListBankTransferReviews(ctx context.Context, page, size
 	return items, total, rows.Err()
 }
 
-func (s *PaymentService) ReviewBankTransfer(ctx context.Context, id, code string, dismiss bool) error {
+func (s *PaymentService) ReviewBankTransfer(ctx context.Context, id, code string, dismiss bool, adminID int64, note string) error {
+	note = strings.TrimSpace(note)
+	if adminID <= 0 || note == "" || !utf8.ValidString(note) || utf8.RuneCountInString(note) > 500 || strings.ContainsRune(note, 0) {
+		return infraerrors.BadRequest("BANK_TRANSFER_REVIEW_NOTE_REQUIRED", "Enter a review reason of 1 to 500 characters")
+	}
 	tx, err := s.entClient.Tx(ctx)
 	if err != nil {
 		return err
@@ -190,17 +283,20 @@ func (s *PaymentService) ReviewBankTransfer(ctx context.Context, id, code string
 	defer func() { _ = tx.Rollback() }()
 	client := tx.Client()
 	var rows entsql.Rows
-	err = client.Driver().Query(ctx, `
-		SELECT direction, amount, occurred_at, status, COALESCE(order_id, 0)
-		FROM vietqr_bank_transfers WHERE id = $1 FOR UPDATE`, []any{id}, &rows)
+	query := `SELECT direction, amount, occurred_at, status, COALESCE(order_id, 0), code
+		FROM vietqr_bank_transfers WHERE id = $1`
+	if client.Driver().Dialect() == dialect.Postgres {
+		query += " FOR UPDATE"
+	}
+	err = client.Driver().Query(ctx, query, []any{id}, &rows)
 	if err != nil {
 		return err
 	}
-	var direction, status string
+	var direction, status, originalCode string
 	var amount, orderID int64
 	var occurredAt time.Time
 	if rows.Next() {
-		err = rows.Scan(&direction, &amount, &occurredAt, &status, &orderID)
+		err = rows.Scan(&direction, &amount, &occurredAt, &status, &orderID, &originalCode)
 	} else if err = rows.Err(); err == nil {
 		err = sql.ErrNoRows
 	}
@@ -233,13 +329,22 @@ func (s *PaymentService) ReviewBankTransfer(ctx context.Context, id, code string
 		return infraerrors.BadRequest("INVALID_INPUT", "an incoming transfer and valid VietQR order code are required")
 	default:
 		var reason string
-		orderID, reason, err = s.matchBankTransfer(ctx, client, id, code, amount, occurredAt)
+		decision := &bankTransferDecision{adminID: adminID, note: note, originalCode: originalCode}
+		orderID, reason, err = s.matchBankTransfer(ctx, client, id, code, amount, occurredAt, decision)
 		if err == nil && reason != "" {
 			return infraerrors.Conflict("BANK_TRANSFER_ORDER_MISMATCH", reason)
 		}
 	}
 	if err != nil {
 		return err
+	}
+	if status == "pending_review" {
+		var result sql.Result
+		if err := client.Driver().Exec(ctx, `UPDATE vietqr_bank_transfers
+			SET reviewed_by = $2, reviewed_at = CURRENT_TIMESTAMP, review_note = $3 WHERE id = $1`,
+			[]any{id, adminID, note}, &result); err != nil {
+			return err
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return err

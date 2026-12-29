@@ -2,6 +2,9 @@ package service
 
 import (
 	"context"
+	"crypto/ed25519"
+	"crypto/x509"
+	"encoding/base64"
 	"testing"
 
 	dbent "github.com/Wei-Shaw/sub2api/ent"
@@ -9,6 +12,44 @@ import (
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
 	"github.com/stretchr/testify/require"
 )
+
+func TestVietQRCheckoutSwitchDoesNotDependOnProviderDisablement(t *testing.T) {
+	ctx := context.Background()
+	client := newPaymentConfigServiceTestClient(t)
+	repo := &paymentConfigSettingRepoStub{values: map[string]string{}}
+	svc := NewPaymentConfigService(client, repo, make([]byte, 32))
+	key, _, err := ed25519.GenerateKey(nil)
+	require.NoError(t, err)
+	der, err := x509.MarshalPKIXPublicKey(key)
+	require.NoError(t, err)
+	t.Setenv("BANK_WEBHOOK_SITE_ID", "shop2")
+	t.Setenv("BANK_WEBHOOK_ORDER_PREFIX", "SB")
+	t.Setenv("BANK_WEBHOOK_PUBLIC_KEY", base64.StdEncoding.EncodeToString(der))
+	t.Setenv("BANK_VIETQR_BENEFICIARY_BIN", "970454")
+	t.Setenv("BANK_VIETQR_BENEFICIARY_ACCOUNT", "00123456789")
+	instance, err := svc.CreateProviderInstance(ctx, CreateProviderInstanceRequest{
+		ProviderKey: payment.TypeVietQR, Name: "Timo", Enabled: true,
+		Config: map[string]string{"bankBin": "970454", "accountNumber": "00123456789", "usdToVnd": "25000"},
+	})
+	require.NoError(t, err)
+
+	repo.values[SettingEnabledPaymentTypes] = payment.TypeVietQR
+	currency, rate, err := svc.methodPaymentQuote(ctx, payment.TypeVietQR)
+	require.NoError(t, err)
+	require.Equal(t, "VND", currency)
+	require.Equal(t, float64(25_000), rate)
+	limits, err := svc.GetAvailableMethodLimits(ctx)
+	require.NoError(t, err)
+	require.Contains(t, limits.Methods, payment.TypeVietQR)
+
+	repo.values[SettingEnabledPaymentTypes] = ""
+	_, _, err = svc.methodPaymentQuote(ctx, payment.TypeVietQR)
+	require.Equal(t, "PAYMENT_METHOD_DISABLED", infraerrors.Reason(err))
+	limits, err = svc.GetAvailableMethodLimits(ctx)
+	require.NoError(t, err)
+	require.NotContains(t, limits.Methods, payment.TypeVietQR)
+	require.True(t, client.PaymentProviderInstance.GetX(ctx, instance.ID).Enabled)
+}
 
 func TestUnionFloat(t *testing.T) {
 	t.Parallel()

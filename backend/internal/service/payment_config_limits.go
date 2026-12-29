@@ -24,6 +24,15 @@ func (s *PaymentConfigService) GetAvailableMethodLimits(ctx context.Context) (*M
 	}
 	typeInstances := pcGroupByPaymentType(instances)
 	typeInstances = s.pcApplyEnabledVisibleMethodInstances(ctx, typeInstances, instances)
+	if len(typeInstances[payment.TypeVietQR]) > 0 {
+		enabled, err := s.vietQRCheckoutEnabled(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if !enabled {
+			delete(typeInstances, payment.TypeVietQR)
+		}
+	}
 	resp := &MethodLimitsResponse{
 		Methods: make(map[string]MethodLimits, len(typeInstances)),
 	}
@@ -113,6 +122,15 @@ func (s *PaymentConfigService) methodPaymentQuote(ctx context.Context, paymentTy
 	if method == "" || s == nil || s.entClient == nil {
 		return payment.DefaultPaymentCurrency, 0, nil
 	}
+	if method == payment.TypeVietQR {
+		enabled, err := s.vietQRCheckoutEnabled(ctx)
+		if err != nil {
+			return "", 0, err
+		}
+		if !enabled {
+			return "", 0, infraerrors.Forbidden("PAYMENT_METHOD_DISABLED", "VietQR is disabled for new orders")
+		}
+	}
 
 	instances, err := s.entClient.PaymentProviderInstance.Query().
 		Where(paymentproviderinstance.EnabledEQ(true)).All(ctx)
@@ -140,13 +158,23 @@ func (s *PaymentConfigService) methodPaymentQuote(ctx context.Context, paymentTy
 	return currency, rate, nil
 }
 
+func (s *PaymentConfigService) vietQRCheckoutEnabled(ctx context.Context) (bool, error) {
+	values, err := s.settingRepo.GetMultiple(ctx, []string{SettingEnabledPaymentTypes})
+	if err != nil {
+		return false, fmt.Errorf("read enabled payment methods: %w", err)
+	}
+	for _, method := range NormalizeVisibleMethods(strings.Split(values[SettingEnabledPaymentTypes], ",")) {
+		if method == payment.TypeVietQR {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 func (s *PaymentConfigService) pcMethodQuote(method string, instances []*dbent.PaymentProviderInstance) (string, float64, bool) {
 	if method != payment.TypeVietQR {
 		currency, ok := s.pcAggregateMethodCurrency(instances)
 		return currency, 0, ok
-	}
-	if _, err := provider.BankWebhookFromEnv(); err != nil {
-		return "", 0, false
 	}
 	var rate float64
 	for _, inst := range instances {
@@ -155,6 +183,9 @@ func (s *PaymentConfigService) pcMethodQuote(method string, instances []*dbent.P
 		}
 		cfg, err := s.decryptConfig(inst.Config)
 		if err != nil {
+			return "", 0, false
+		}
+		if _, err := provider.NewVietQR(cfg); err != nil {
 			return "", 0, false
 		}
 		next := provider.VietQRExchangeRate(cfg)

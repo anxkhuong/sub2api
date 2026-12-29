@@ -5,7 +5,9 @@ import (
 	"time"
 
 	dbent "github.com/Wei-Shaw/sub2api/ent"
+	"github.com/Wei-Shaw/sub2api/internal/payment"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/response"
+	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 
 	"github.com/gin-gonic/gin"
@@ -15,13 +17,17 @@ import (
 type PaymentHandler struct {
 	paymentService *service.PaymentService
 	configService  *service.PaymentConfigService
+	totpService    *service.TotpService
+	userService    *service.UserService
 }
 
 // NewPaymentHandler creates a new admin PaymentHandler.
-func NewPaymentHandler(paymentService *service.PaymentService, configService *service.PaymentConfigService) *PaymentHandler {
+func NewPaymentHandler(paymentService *service.PaymentService, configService *service.PaymentConfigService, totpService *service.TotpService, userService *service.UserService) *PaymentHandler {
 	return &PaymentHandler{
 		paymentService: paymentService,
 		configService:  configService,
+		totpService:    totpService,
+		userService:    userService,
 	}
 }
 
@@ -420,6 +426,9 @@ func (h *PaymentHandler) CreateProvider(c *gin.Context) {
 		response.BadRequest(c, "Invalid request: "+err.Error())
 		return
 	}
+	if req.ProviderKey == payment.TypeVietQR && !h.requirePaymentStepUp(c) {
+		return
+	}
 	inst, err := h.configService.CreateProviderInstance(c.Request.Context(), req)
 	if err != nil {
 		response.ErrorFrom(c, err)
@@ -441,6 +450,9 @@ func (h *PaymentHandler) UpdateProvider(c *gin.Context) {
 		response.BadRequest(c, "Invalid request: "+err.Error())
 		return
 	}
+	if (req.Config != nil || (req.Enabled != nil && *req.Enabled)) && !h.authorizeProviderChange(c, id) {
+		return
+	}
 	inst, err := h.configService.UpdateProviderInstance(c.Request.Context(), id, req)
 	if err != nil {
 		response.ErrorFrom(c, err)
@@ -457,12 +469,28 @@ func (h *PaymentHandler) DeleteProvider(c *gin.Context) {
 	if !ok {
 		return
 	}
+	if !h.authorizeProviderChange(c, id) {
+		return
+	}
 	if err := h.configService.DeleteProviderInstance(c.Request.Context(), id); err != nil {
 		response.ErrorFrom(c, err)
 		return
 	}
 	h.paymentService.RefreshProviders(c.Request.Context())
 	response.Success(c, gin.H{"message": "deleted"})
+}
+
+func (h *PaymentHandler) authorizeProviderChange(c *gin.Context, id int64) bool {
+	key, err := h.configService.GetProviderInstanceKey(c.Request.Context(), id)
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return false
+	}
+	return key != payment.TypeVietQR || h.requirePaymentStepUp(c)
+}
+
+func (h *PaymentHandler) requirePaymentStepUp(c *gin.Context) bool {
+	return middleware.EnforceStepUpAlways(c, h.totpService, h.userService)
 }
 
 // parseIDParam parses an int64 path parameter.

@@ -778,6 +778,7 @@ export default {
         minAmount: "Mức độ tối thiểu",
         maxAmount: "Mức độ tối đa",
         dailyLimit: "Hạn mức ngày",
+        dailyLimitCreditHint: "Tính theo số dư sẽ cộng (USD) hoặc giá gói trước quy đổi. Đơn chờ còn hạn giữ trước hạn mức.",
         balanceRechargeMultiplier: "Số dư tính năng nạp lại",
         balanceRechargeMultiplierHint: "Bao nhiêu USD số dư người dùng nhận được cho mỗi 1 CNY trả (lên 6 số thập phân, e.g. cho tỷ lệ FX sống)",
         balanceRechargePreview: "Xem thử: 1 CNY = {usd} USD",

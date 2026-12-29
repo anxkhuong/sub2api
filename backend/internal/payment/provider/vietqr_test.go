@@ -30,6 +30,29 @@ func TestVietQREncodesOrderAmountAndBeneficiary(t *testing.T) {
 	}
 }
 
+func TestVietQRRequiresApprovedBeneficiary(t *testing.T) {
+	publicKey, _, err := ed25519.GenerateKey(nil)
+	require.NoError(t, err)
+	der, err := x509.MarshalPKIXPublicKey(publicKey)
+	require.NoError(t, err)
+	t.Setenv("BANK_WEBHOOK_SITE_ID", "shop2")
+	t.Setenv("BANK_WEBHOOK_ORDER_PREFIX", "SB")
+	t.Setenv("BANK_WEBHOOK_PUBLIC_KEY", base64.StdEncoding.EncodeToString(der))
+	t.Setenv("BANK_VIETQR_BENEFICIARY_BIN", "970454")
+	t.Setenv("BANK_VIETQR_BENEFICIARY_ACCOUNT", "00123456789")
+	config := map[string]string{"bankBin": "970454", "accountNumber": "00123456789", "usdToVnd": "25000"}
+	_, err = NewVietQR(config)
+	require.NoError(t, err)
+
+	config["accountNumber"] = "123456789"
+	_, err = NewVietQR(config)
+	require.ErrorContains(t, err, "must match")
+	config["accountNumber"] = "00123456789"
+	t.Setenv("BANK_VIETQR_BENEFICIARY_ACCOUNT", "")
+	_, err = NewVietQR(config)
+	require.ErrorContains(t, err, "BANK_VIETQR_BENEFICIARY_ACCOUNT")
+}
+
 func TestBankWebhookVerifiesRawBodyAndSite(t *testing.T) {
 	publicKey, privateKey, err := ed25519.GenerateKey(nil)
 	require.NoError(t, err)
