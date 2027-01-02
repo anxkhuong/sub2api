@@ -5,7 +5,8 @@ type LocaleCode = 'en' | 'vi'
 type LocaleMessages = Record<string, any>
 
 const LOCALE_KEY = 'sub2api_locale'
-const DEFAULT_LOCALE: LocaleCode = 'en'
+const DEFAULT_LOCALE: LocaleCode = 'vi'
+const FALLBACK_LOCALE: LocaleCode = 'en'
 
 const localeLoaders: Record<LocaleCode, () => Promise<{ default: LocaleMessages }>> = {
   en: () => import('./locales/en'),
@@ -18,24 +19,13 @@ function isLocaleCode(value: string): value is LocaleCode {
 
 function getDefaultLocale(): LocaleCode {
   const saved = localStorage.getItem(LOCALE_KEY)
-  if (saved && isLocaleCode(saved)) {
-    return saved
-  }
-
-  for (const language of navigator.languages?.length ? navigator.languages : [navigator.language]) {
-    const primary = language.toLowerCase().split('-')[0]
-    if (isLocaleCode(primary)) {
-      return primary
-    }
-  }
-
-  return DEFAULT_LOCALE
+  return saved && isLocaleCode(saved) ? saved : DEFAULT_LOCALE
 }
 
 export const i18n = createI18n({
   legacy: false,
   locale: getDefaultLocale(),
-  fallbackLocale: DEFAULT_LOCALE,
+  fallbackLocale: FALLBACK_LOCALE,
   messages: {},
   // 禁用 HTML 消息警告 - 引导步骤使用富文本内容（driver.js 支持 HTML）
   // 这些内容是内部定义的，不存在 XSS 风险
@@ -58,9 +48,9 @@ export async function loadLocaleMessages(locale: LocaleCode): Promise<void> {
 export async function initI18n(): Promise<void> {
   const current = getLocale()
   await Promise.all(
-    current === DEFAULT_LOCALE
-      ? [loadLocaleMessages(DEFAULT_LOCALE)]
-      : [loadLocaleMessages(DEFAULT_LOCALE), loadLocaleMessages(current)]
+    current === FALLBACK_LOCALE
+      ? [loadLocaleMessages(FALLBACK_LOCALE)]
+      : [loadLocaleMessages(FALLBACK_LOCALE), loadLocaleMessages(current)]
   )
   localStorage.setItem(LOCALE_KEY, current)
   document.documentElement.setAttribute('lang', current)
@@ -99,8 +89,8 @@ export function getLocale(): LocaleCode {
 }
 
 export const availableLocales = [
-  { code: 'en', name: 'English', flag: '🇺🇸' },
-  { code: 'vi', name: 'Tiếng Việt', flag: '🇻🇳' }
+  { code: 'vi', name: 'Tiếng Việt', flag: '🇻🇳' },
+  { code: 'en', name: 'English', flag: '🇺🇸' }
 ] as const
 
 export default i18n

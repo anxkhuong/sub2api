@@ -49,6 +49,7 @@ function mountHome(settings: Record<string, unknown> = {}) {
       stubs: {
         RouterLink: RouterLinkStub,
         LocaleSwitcher: { template: '<div data-testid="locale-switcher" />' },
+        LandingModelCatalog: true,
         Icon: { template: '<span data-testid="icon" />' },
       },
     },
@@ -108,7 +109,7 @@ describe('HomeView compact mode', () => {
     const wrapper = mountHome(settings)
 
     expect(wrapper.find('[data-testid="compact-home"]').exists()).toBe(false)
-    expect(wrapper.find('.terminal-container').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="full-home"]').exists()).toBe(true)
   })
 
   it('links unauthenticated visitors to login', () => {

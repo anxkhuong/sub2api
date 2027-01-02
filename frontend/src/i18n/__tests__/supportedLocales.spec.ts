@@ -19,9 +19,9 @@ describe('supported locales', () => {
     document.documentElement.removeAttribute('lang')
   })
 
-  it('offers English and Vietnamese and loads Vietnamese for a Vietnamese browser', async () => {
-    const { availableLocales, getLocale, i18n } = await loadI18n(['vi-VN', 'en-US'])
-    expect(availableLocales.map(({ code }) => code)).toEqual(['en', 'vi'])
+  it('defaults to Vietnamese even when the browser prefers English', async () => {
+    const { availableLocales, getLocale, i18n } = await loadI18n(['en-US', 'vi-VN'])
+    expect(availableLocales.map(({ code }) => code)).toEqual(['vi', 'en'])
     expect(getLocale()).toBe('vi')
     expect(document.documentElement.lang).toBe('vi')
     expect(i18n.global.t('common.save')).toBe('Lưu')
@@ -38,7 +38,7 @@ describe('supported locales', () => {
     localStorage.setItem('sub2api_locale', 'zh')
     const { getLocale, setLocale } = await loadI18n(['zh-CN', 'en-US'])
     await setLocale('zh')
-    expect(getLocale()).toBe('en')
-    expect(localStorage.getItem('sub2api_locale')).toBe('en')
+    expect(getLocale()).toBe('vi')
+    expect(localStorage.getItem('sub2api_locale')).toBe('vi')
   })
 })

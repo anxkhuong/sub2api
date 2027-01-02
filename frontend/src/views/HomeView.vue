@@ -91,117 +91,181 @@
     </footer>
   </div>
 
-  <div v-else class="min-h-screen bg-[#f8f9f5] text-[#17231e] dark:bg-[#101914] dark:text-[#edf3e7]">
-    <header class="border-b border-[#d9e2d6] dark:border-[#30423a]">
-      <nav class="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-5 py-5 sm:px-10">
-        <a href="/home" class="flex min-w-0 items-center gap-3 font-semibold">
-          <img :src="landingLogo" alt="" class="h-9 w-9 rounded-lg bg-[#dce9d5] object-contain p-1" />
-          <span class="max-w-44 truncate">{{ siteName }}</span>
-        </a>
-        <div class="order-last flex w-full flex-wrap items-center gap-5 text-sm font-medium sm:order-none sm:w-auto">
-          <a class="hover:underline" href="#get-started">{{ t('publicSite.landing.navStart') }}</a>
-          <a class="hover:underline" href="#billing">{{ t('publicSite.landing.navBilling') }}</a>
-          <RouterLink v-if="showModelPlazaEntry" class="hover:underline" to="/model-plaza">{{ t('nav.modelPlaza') }}</RouterLink>
-          <a v-if="docUrl" class="hover:underline" :href="docUrl">{{ t('home.docs') }}</a>
-        </div>
-        <div class="flex items-center gap-2">
-          <LocaleSwitcher />
-          <button
-            type="button"
-            class="rounded-full p-2 hover:bg-[#e8eee3] dark:hover:bg-[#293b31]"
-            :aria-label="isDark ? t('home.switchToLight') : t('home.switchToDark')"
-            @click="toggleTheme"
-          >
-            <Icon :name="isDark ? 'sun' : 'moon'" size="md" />
-          </button>
-          <RouterLink :to="entryPath" class="rounded-full bg-[#204734] px-4 py-2 text-sm font-semibold text-white hover:bg-[#2b5d45]">
-            {{ isAuthenticated ? t('home.dashboard') : t('home.login') }}
+  <div v-else class="landing-page" data-testid="full-home">
+    <div class="landing-masthead">
+      <header class="landing-header">
+        <nav class="landing-wrap landing-nav" :aria-label="t('publicSite.links')">
+          <RouterLink to="/home" class="landing-brand">
+            <span class="landing-brand-mark"><img :src="landingLogo" alt="" /></span>
+            <span>{{ siteName }}</span>
           </RouterLink>
-        </div>
-      </nav>
-    </header>
-
-    <main>
-      <section class="mx-auto grid max-w-7xl items-center gap-12 px-5 py-16 sm:px-10 lg:grid-cols-[1.05fr_0.95fr] lg:py-24">
-        <div class="min-w-0">
-          <p class="mb-5 font-mono text-sm font-medium text-[#38604a] dark:text-[#a8c7a2] [overflow-wrap:anywhere]">{{ siteSubtitle }}</p>
-          <h1 class="max-w-3xl text-[clamp(3rem,7vw,6rem)] font-semibold leading-[0.98] tracking-[-0.065em]">{{ t('publicSite.landing.heroTitle') }}</h1>
-          <p class="mt-7 max-w-md text-lg leading-8 text-[#4c6053] dark:text-[#b4c5b9]">{{ t('publicSite.landing.heroBody') }}</p>
-          <div class="mt-8 flex flex-wrap gap-3">
-            <RouterLink :to="getStartedPath" class="rounded-full bg-[#204734] px-6 py-3 font-semibold text-white hover:bg-[#2b5d45]">
-              {{ isAuthenticated ? t('home.goToDashboard') : t('home.getStarted') }}
+          <div class="landing-nav-links">
+            <a href="#models">{{ t('publicSite.landing.navModels') }}</a>
+            <RouterLink v-if="showModelPlazaEntry" to="/model-plaza">{{ t('nav.modelPlaza') }}</RouterLink>
+            <a href="#get-started">{{ t('publicSite.landing.navStart') }}</a>
+            <a href="#billing">{{ t('publicSite.landing.navBilling') }}</a>
+            <RouterLink to="/contact">{{ t('publicSite.contact.title') }}</RouterLink>
+          </div>
+          <div class="landing-nav-actions">
+            <LocaleSwitcher />
+            <button
+              type="button" class="landing-theme"
+              :aria-label="isDark ? t('home.switchToLight') : t('home.switchToDark')"
+              @click="toggleTheme"
+            >
+              <Icon :name="isDark ? 'sun' : 'moon'" size="sm" />
+            </button>
+            <RouterLink :to="entryPath" class="landing-nav-login">
+              {{ isAuthenticated ? t('home.dashboard') : t('home.login') }} <Icon name="arrowRight" size="xs" />
             </RouterLink>
-            <a href="#get-started" class="rounded-full border border-[#a6b7a8] px-6 py-3 font-medium hover:bg-[#e8eee3] dark:hover:bg-[#293b31]">{{ t('publicSite.landing.navStart') }} ↓</a>
           </div>
-        </div>
-        <div class="terminal-container min-w-0 overflow-hidden rounded-2xl border border-[#30463b] bg-[#15251c] text-[#e2f1da] shadow-2xl shadow-[#203e2b]/20">
-          <div class="flex items-center gap-2 border-b border-[#385143] px-5 py-4 font-mono text-sm">
-            <span aria-hidden="true" class="h-2 w-2 rounded-full bg-[#b4df9e]"></span>
-            <span>POST /v1/chat/completions</span>
+        </nav>
+      </header>
+
+      <main id="landing-main">
+        <section class="landing-wrap landing-hero" aria-labelledby="hero-heading">
+          <div class="landing-hero-copy">
+            <p class="landing-kicker"><span></span>{{ t('publicSite.landing.heroKicker') }}</p>
+            <h1 id="hero-heading">
+              {{ t('publicSite.landing.heroTitle') }}<br />
+              <em>{{ t('publicSite.landing.heroAccent') }}</em>
+            </h1>
+            <p class="landing-hero-body">{{ t('publicSite.landing.heroBody') }}</p>
+            <div class="landing-hero-actions">
+              <RouterLink :to="getStartedPath" class="landing-button landing-button-bright">
+                {{ startLabel }} <Icon name="arrowRight" size="sm" />
+              </RouterLink>
+              <a href="#models" class="landing-button landing-button-glass">
+                {{ t('publicSite.landing.navModels') }} <Icon name="chevronDown" size="sm" />
+              </a>
+            </div>
+            <p class="landing-hero-note"><Icon name="shield" size="sm" />{{ t('publicSite.landing.heroNote') }}</p>
           </div>
-          <div class="gateway-preview grid min-h-60 place-items-center px-6 py-6" aria-hidden="true">
-            <div class="grid h-44 w-44 place-items-center rounded-full border border-[#6d967c] bg-[#d8ecc9] shadow-[0_0_70px_#7ba76755] sm:h-52 sm:w-52">
-              <img :src="landingLogo" alt="" class="h-24 w-24 object-contain sm:h-32 sm:w-32" />
+
+          <div class="landing-artwork">
+            <img class="landing-artwork-image" src="/landing/hero-ribbon.webp" alt="" fetchpriority="high" width="1280" height="720" />
+            <div class="landing-demo">
+              <div class="landing-demo-heading">
+                <span><Icon name="sparkles" size="sm" /> {{ t('publicSite.landing.demoLabel') }}</span>
+                <span>{{ t('publicSite.landing.demoExample') }}</span>
+              </div>
+              <div class="landing-demo-tabs" role="group" :aria-label="t('publicSite.landing.demoLabel')">
+                <button
+                  v-for="item in demoTasks" :key="item.key" type="button"
+                  :aria-pressed="activeTask === item.key" @click="activeTask = item.key"
+                >
+                  {{ t('publicSite.landing.demo.' + item.key + '.label') }}
+                </button>
+              </div>
+              <div :key="activeTask" class="landing-demo-message" aria-live="polite">
+                <p>{{ t('publicSite.landing.demo.' + activeTask + '.prompt') }}</p>
+                <span><Icon name="grid" size="xs" /> {{ demoModel }}</span>
+              </div>
             </div>
           </div>
-          <div class="border-t border-[#385143] px-5 py-4 font-mono text-xs leading-6 text-[#b6d2bc]">
-            Authorization: Bearer &lt;API_KEY&gt;
-          </div>
-        </div>
-      </section>
+        </section>
 
-      <section class="border-y border-[#d9e2d6] bg-[#edf3e9] dark:border-[#30423a] dark:bg-[#182720]">
-        <div class="mx-auto max-w-7xl px-5 py-16 sm:px-10">
-          <h2 class="text-3xl font-semibold tracking-tight sm:text-4xl">{{ t('publicSite.landing.capabilities') }}</h2>
-          <div class="mt-8 grid gap-4 md:grid-cols-3">
-            <article v-for="item in capabilities" :key="item.key" class="rounded-2xl border border-[#cfdccd] bg-white/70 p-6 dark:border-[#385144] dark:bg-[#22342a]">
-              <Icon :name="item.icon" size="lg" class="mb-6 text-[#38604a] dark:text-[#b8dbab]" />
-              <h3 class="text-xl font-semibold">{{ t('publicSite.landing.' + item.key + '.title') }}</h3>
-              <p class="mt-3 leading-7 text-[#4c6053] dark:text-[#b4c5b9]">{{ t('publicSite.landing.' + item.key + '.body') }}</p>
-            </article>
-          </div>
-        </div>
-      </section>
-
-      <section id="get-started" class="mx-auto grid max-w-7xl scroll-mt-6 gap-8 px-5 py-16 sm:px-10 lg:grid-cols-[1fr_1.25fr]">
-        <h2 class="max-w-md text-3xl font-semibold tracking-tight sm:text-4xl">{{ t('publicSite.landing.start') }}</h2>
-        <ol class="divide-y divide-[#d9e2d6] border-y border-[#d9e2d6] dark:divide-[#30423a] dark:border-[#30423a]">
-          <li v-for="(step, index) in steps" :key="step" class="flex gap-5 py-6">
-            <span class="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-[#e0ebda] font-mono text-sm font-semibold text-[#204734]">{{ index + 1 }}</span>
+        <section class="landing-provider-strip" :aria-label="t('publicSite.landing.families')">
+          <div class="landing-wrap landing-provider-row">
+            <p>{{ t('publicSite.landing.families') }}</p>
             <div>
-              <h3 class="text-lg font-semibold">{{ t('publicSite.landing.steps.' + step + '.title') }}</h3>
-              <p class="mt-2 leading-7 text-[#4c6053] dark:text-[#b4c5b9]">{{ t('publicSite.landing.steps.' + step + '.body') }}</p>
+              <span>OpenAI</span><span>Anthropic</span><span>Google</span><span>xAI</span><span>DeepSeek</span><span>Kimi</span>
             </div>
-          </li>
-        </ol>
-      </section>
-
-      <section id="billing" class="mx-auto max-w-7xl scroll-mt-6 px-5 sm:px-10">
-        <div class="flex flex-col items-start justify-between gap-6 rounded-2xl bg-[#204734] p-7 text-[#f3f8ee] sm:p-12 lg:flex-row lg:items-center">
-          <div class="max-w-2xl">
-            <h2 class="text-3xl font-semibold tracking-tight sm:text-4xl">{{ t('publicSite.landing.billing') }}</h2>
-            <p class="mt-4 leading-7 text-[#d2e4d4]">{{ t('publicSite.landing.billingBody') }}</p>
           </div>
-          <RouterLink to="/refund-policy" class="shrink-0 rounded-full bg-[#d8ecc9] px-5 py-3 font-semibold text-[#204734] hover:bg-white">
-            {{ t('publicSite.refund-policy.title') }}
-          </RouterLink>
-        </div>
-      </section>
+        </section>
 
-      <section class="mx-auto grid max-w-7xl gap-8 px-5 py-16 sm:px-10 lg:grid-cols-[1fr_1.25fr]">
-        <h2 class="text-3xl font-semibold tracking-tight sm:text-4xl">{{ t('publicSite.landing.faq') }}</h2>
-        <div class="divide-y divide-[#d9e2d6] border-y border-[#d9e2d6] dark:divide-[#30423a] dark:border-[#30423a]">
-          <details v-for="question in questions" :key="question" class="py-5">
-            <summary class="cursor-pointer font-semibold">{{ t('publicSite.landing.questions.' + question + '.title') }}</summary>
-            <p class="mt-3 leading-7 text-[#4c6053] dark:text-[#b4c5b9]">{{ t('publicSite.landing.questions.' + question + '.body') }}</p>
-          </details>
+        <div class="landing-light-content">
+          <LandingModelCatalog :plaza-available="showModelPlazaEntry" :authenticated="isAuthenticated" />
+
+          <section class="landing-benefits">
+            <div class="landing-wrap landing-section">
+              <p class="landing-section-label">{{ t('publicSite.landing.benefitLabel') }}</p>
+              <h2>{{ t('publicSite.landing.capabilities') }}</h2>
+              <div class="landing-benefit-grid">
+                <article v-for="item in capabilities" :key="item.key">
+                  <span class="landing-icon-tile"><Icon :name="item.icon" size="md" /></span>
+                  <h3>{{ t('publicSite.landing.' + item.key + '.title') }}</h3>
+                  <p>{{ t('publicSite.landing.' + item.key + '.body') }}</p>
+                </article>
+              </div>
+            </div>
+          </section>
+
+          <section id="get-started" class="landing-wrap landing-section landing-split">
+            <div>
+              <p class="landing-section-label">{{ t('publicSite.landing.navStart') }}</p>
+              <h2>{{ t('publicSite.landing.start') }}</h2>
+              <p class="landing-section-intro">{{ t('publicSite.landing.startBody') }}</p>
+              <a v-if="docUrl" :href="docUrl" class="landing-inline-link">
+                {{ t('home.viewDocs') }} <Icon name="arrowRight" size="sm" />
+              </a>
+              <RouterLink v-else :to="getStartedPath" class="landing-inline-link">
+                {{ startLabel }} <Icon name="arrowRight" size="sm" />
+              </RouterLink>
+            </div>
+            <ol class="landing-steps">
+              <li v-for="(step, index) in steps" :key="step">
+                <span>{{ index + 1 }}</span>
+                <div>
+                  <h3>{{ t('publicSite.landing.steps.' + step + '.title') }}</h3>
+                  <p>{{ t('publicSite.landing.steps.' + step + '.body') }}</p>
+                </div>
+              </li>
+            </ol>
+          </section>
+
+          <section id="billing" class="landing-wrap landing-billing-wrap">
+            <div class="landing-billing">
+              <div>
+                <p class="landing-kicker"><span></span>{{ t('publicSite.landing.navBilling') }}</p>
+                <h2>{{ t('publicSite.landing.billing') }}</h2>
+                <p>{{ t(billingAvailable ? 'publicSite.landing.billingBody' : 'publicSite.landing.billingUnavailableBody') }}</p>
+                <RouterLink to="/refund-policy" class="landing-inline-link">
+                  {{ t('publicSite.refund-policy.title') }} <Icon name="arrowRight" size="sm" />
+                </RouterLink>
+              </div>
+              <aside aria-labelledby="billing-checklist">
+                <span class="landing-billing-icon"><Icon name="creditCard" size="lg" /></span>
+                <h3 id="billing-checklist">{{ t(billingAvailable ? 'publicSite.landing.billingChecklist' : 'publicSite.landing.costChecklist') }}</h3>
+                <ul>
+                  <li v-for="item in billingAvailable ? billingChecks : costChecks" :key="item">
+                    <Icon name="check" size="sm" />{{ t('publicSite.landing.billingChecks.' + item) }}
+                  </li>
+                </ul>
+              </aside>
+            </div>
+          </section>
+
+          <section class="landing-wrap landing-section landing-split">
+            <div>
+              <p class="landing-section-label">{{ t('publicSite.landing.helpLabel') }}</p>
+              <h2>{{ t('publicSite.landing.faq') }}</h2>
+              <p class="landing-section-intro">{{ t('publicSite.landing.faqBody') }}</p>
+              <RouterLink to="/contact" class="landing-inline-link">
+                {{ t('publicSite.landing.contactAction') }} <Icon name="arrowRight" size="sm" />
+              </RouterLink>
+            </div>
+            <div class="landing-faq">
+              <details v-for="question in questions" :key="question">
+                <summary>
+                  {{ t('publicSite.landing.questions.' + question + '.title') }}
+                  <Icon name="chevronDown" size="sm" aria-hidden="true" />
+                </summary>
+                <p>{{ t('publicSite.landing.questions.' + question + '.body') }}</p>
+              </details>
+            </div>
+          </section>
         </div>
-      </section>
-    </main>
-    <footer class="border-t border-[#d9e2d6] dark:border-[#30423a]">
-      <div class="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-5 px-5 py-8 sm:px-10">
-        <span class="text-sm font-semibold">&copy; {{ currentYear }} {{ siteName }}</span>
+      </main>
+    </div>
+    <footer class="landing-footer">
+      <div class="landing-wrap landing-footer-inner">
+        <RouterLink to="/home" class="landing-brand">
+          <span class="landing-brand-mark"><img :src="landingLogo" alt="" /></span>
+          <span>{{ siteName }}</span>
+        </RouterLink>
         <PublicSiteLinks />
+        <span class="landing-copyright">&copy; {{ currentYear }} {{ siteName }}</span>
       </div>
     </footer>
   </div>
@@ -213,9 +277,11 @@ import { useI18n } from 'vue-i18n'
 import { useAuthStore, useAppStore } from '@/stores'
 import LocaleSwitcher from '@/components/common/LocaleSwitcher.vue'
 import PublicSiteLinks from '@/components/common/PublicSiteLinks.vue'
+import LandingModelCatalog from '@/components/public/LandingModelCatalog.vue'
 import Icon from '@/components/icons/Icon.vue'
 import { sanitizeUrl } from '@/utils/url'
 import { FeatureFlags, isFeatureFlagEnabled } from '@/utils/featureFlags'
+import '@/styles/publicTypography.css'
 
 const { t } = useI18n()
 
@@ -225,7 +291,7 @@ const appStore = useAppStore()
 // Site settings - directly from appStore (already initialized from injected config)
 const siteName = computed(() => appStore.cachedPublicSettings?.site_name || appStore.siteName || 'Sub2API')
 const siteLogo = computed(() => sanitizeUrl(appStore.cachedPublicSettings?.site_logo || appStore.siteLogo || '', { allowRelative: true, allowDataUrl: true }))
-const siteSubtitle = computed(() => appStore.cachedPublicSettings?.site_subtitle || 'AI API Gateway Platform')
+const siteSubtitle = computed(() => appStore.cachedPublicSettings?.site_subtitle || t('publicSite.landing.heroKicker'))
 const docUrl = computed(() => sanitizeUrl(appStore.cachedPublicSettings?.doc_url || appStore.docUrl || ''))
 const homeContent = computed(() => appStore.cachedPublicSettings?.home_content || '')
 const hasHomeContent = computed(() => homeContent.value.trim().length > 0)
@@ -243,7 +309,17 @@ const isDark = ref(document.documentElement.classList.contains('dark'))
 
 const landingLogo = computed(() => siteLogo.value || '/gateway-mark.svg')
 const steps = ['account', 'key', 'request']
-const questions = ['models', 'payment', 'security']
+const questions = ['models', 'integration', 'pricing', 'payment', 'security']
+const billingChecks = ['amount', 'reference', 'history']
+const costChecks = ['model', 'unit', 'support']
+const billingAvailable = computed(() => appStore.cachedPublicSettings?.payment_enabled === true)
+const demoTasks = [
+  { key: 'write', model: 'claude-sonnet-5' },
+  { key: 'code', model: 'gpt-5.6-sol' },
+  { key: 'image', model: 'gemini-3.8-flash' },
+] as const
+const activeTask = ref<(typeof demoTasks)[number]['key']>('write')
+const demoModel = computed(() => demoTasks.find((task) => task.key === activeTask.value)?.model)
 const capabilities = [
   { key: 'models', icon: 'grid' },
   { key: 'keys', icon: 'key' },
@@ -263,6 +339,11 @@ const dashboardPath = computed(() => isAdmin.value ? '/admin/dashboard' : '/dash
 const entryPath = computed(() => isAuthenticated.value ? dashboardPath.value : '/login')
 const getStartedPath = computed(() =>
   !isAuthenticated.value && appStore.cachedPublicSettings?.registration_enabled ? '/register' : entryPath.value,
+)
+
+const startLabel = computed(() =>
+  isAuthenticated.value ? t('home.goToDashboard')
+    : getStartedPath.value === '/register' ? t('publicSite.landing.createAccount') : t('home.login'),
 )
 
 // Current year for footer
@@ -300,11 +381,4 @@ onMounted(() => {
 })
 </script>
 
-<style scoped>
-.gateway-preview {
-  background-image: linear-gradient(#6d967c26 1px, transparent 1px),
-    linear-gradient(90deg, #6d967c26 1px, transparent 1px),
-    radial-gradient(ellipse at center, #355942, #15251c 72%);
-  background-size: 28px 28px, 28px 28px, 100% 100%;
-}
-</style>
+<style src="./homeLanding.css"></style>
