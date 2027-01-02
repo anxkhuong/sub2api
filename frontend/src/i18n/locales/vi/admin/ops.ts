@@ -671,7 +671,7 @@ export default {
         recipients: "Người nhận",
         recipientsHint: "Nếu rỗng, hệ thống có thể trở lại email đầu tiên của Adam.",
         minSeverity: "Độ trưng Min",
-        minSeverityAll: "Tất cả các sự phân chia",
+        minSeverityAll: "Tất cả mức độ",
         rateLimitPerHour: "Tốc độ giới hạn trên giờ",
         batchWindowSeconds: "Đóng cửa sổ ( giây)",
         includeResolved: "Bao gồm những cảnh báo được giải quyết",

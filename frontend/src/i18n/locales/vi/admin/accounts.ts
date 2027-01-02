@@ -1732,6 +1732,9 @@ export default {
       startingTestForAccount: "Bắt đầu thử ra tài khoản: {name}",
       testAccountTypeLabel: "Kiểu tài khoản: {type}",
       selectTestModel: "Chọn mô hình thử ra",
+      useCustomTestModel: "Dùng mô hình này",
+      emptyTestModelsHint:
+        "Nhà cung cấp không trả về mô hình phù hợp cho tài khoản này. Bạn có thể nhập ID mô hình để kiểm tra.",
       testModel: "Mẫu thử",
       testPrompt: "Nhắc: \"Xin chào\"",
       imagePromptLabel: "Nhắc ảnh",

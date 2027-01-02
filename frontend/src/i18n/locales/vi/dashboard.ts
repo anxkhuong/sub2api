@@ -582,6 +582,9 @@ export default {
     detailLoadError: "Lỗi nạp chi tiết kênh",
     detailTitle: "Chi tiết kênh",
     closeDetail: "Đóng",
+    last24h: "24 giờ qua",
+    sortBy24h: "Sắp xếp theo tỷ lệ khả dụng 24 giờ",
+    defaultOrder: "Khôi phục thứ tự mặc định",
     windowTab: {
       '7d': "7 ngày",
       '15d': "15 ngày",
