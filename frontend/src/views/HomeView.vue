@@ -159,7 +159,10 @@
               </div>
               <div :key="activeTask" class="landing-demo-message" aria-live="polite">
                 <p>{{ t('publicSite.landing.demo.' + activeTask + '.prompt') }}</p>
-                <span><Icon name="grid" size="xs" /> {{ demoModel }}</span>
+                <span v-if="demoModel">
+                  <span class="landing-demo-model-mark" aria-hidden="true"><ModelIcon :model="demoModel" size="12px" /></span>
+                  {{ demoModel }}
+                </span>
               </div>
             </div>
           </div>
@@ -276,6 +279,7 @@ import { ref, computed, onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAuthStore, useAppStore } from '@/stores'
 import LocaleSwitcher from '@/components/common/LocaleSwitcher.vue'
+import ModelIcon from '@/components/common/ModelIcon.vue'
 import PublicSiteLinks from '@/components/common/PublicSiteLinks.vue'
 import LandingModelCatalog from '@/components/public/LandingModelCatalog.vue'
 import Icon from '@/components/icons/Icon.vue'

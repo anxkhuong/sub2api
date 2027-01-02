@@ -11,6 +11,7 @@
   >
     <path v-for="(p, idx) in iconInfo.paths" :key="idx" :d="p" :fill="iconInfo.color" />
   </svg>
+  <PlatformIcon v-else-if="logoPlatform" :platform="logoPlatform" class="model-icon" :style="{ width: size, height: size }" />
   <span v-else class="model-icon-fallback" :style="{ width: size, height: size, fontSize: `calc(${size} * 0.5)` }">
     {{ fallbackText }}
   </span>
@@ -18,9 +19,13 @@
 
 <script setup lang="ts">
 import { computed } from 'vue'
+import PlatformIcon from '@/components/common/PlatformIcon.vue'
+import { isKnownPlatform } from '@/constants/platformCatalog'
+import type { GroupPlatform } from '@/types'
 
 const props = withDefaults(defineProps<{
   model: string
+  platform?: GroupPlatform
   size?: string
 }>(), {
   size: '18px'
@@ -160,16 +165,15 @@ const iconData: Record<string, IconData> = {
 const fallbackText = computed(() => props.model.charAt(0).toUpperCase())
 
 const iconKey = computed(() => {
-  const modelLower = props.model.toLowerCase()
+  const modelLower = props.model.trim().toLowerCase()
+  const modelName = modelLower.slice(modelLower.lastIndexOf('/') + 1)
 
   // OpenAI models
-  if (modelLower.startsWith('gpt') || modelLower.startsWith('o1') ||
-      modelLower.startsWith('o3') || modelLower.startsWith('o4') ||
+  if (modelName.startsWith('gpt') || /^o[134](?:-|$)/.test(modelName) ||
       modelLower.includes('chatgpt') || modelLower.includes('dall-e') ||
       modelLower.includes('whisper') || modelLower.includes('tts-1') ||
       modelLower.includes('text-embedding-3') || modelLower.includes('text-moderation') ||
-      modelLower.includes('babbage') || modelLower.includes('davinci') ||
-      modelLower.includes('curie') || modelLower.includes('ada')) return 'openai'
+      /^(?:(?:text|code)-)?(?:ada|babbage|curie|davinci)(?:[-:]|$)/.test(modelName)) return 'openai'
 
   // Anthropic Claude
   if (modelLower.includes('claude')) return 'claude'
@@ -207,8 +211,9 @@ const iconKey = computed(() => {
   // xAI Grok
   if (modelLower.includes('grok')) return 'xai'
 
-  // Moonshot
-  if (modelLower.includes('moonshot') || modelLower.includes('kimi')) return 'moonshot'
+  // Kimi and Moonshot have separate brand marks.
+  if (modelLower.includes('kimi')) return 'kimi'
+  if (modelLower.includes('moonshot')) return 'moonshot'
 
   // Doubao (ByteDance)
   if (modelLower.includes('doubao')) return 'doubao'
@@ -259,6 +264,11 @@ const iconKey = computed(() => {
 })
 
 const iconInfo = computed(() => iconKey.value ? iconData[iconKey.value] : null)
+const logoPlatform = computed(() => {
+  if (iconKey.value === 'kimi') return 'kimi'
+  const platform = props.platform
+  return isKnownPlatform(platform) ? platform : undefined
+})
 </script>
 
 <style scoped>

@@ -294,7 +294,7 @@
 
 .landing-demo-heading,
 .landing-demo-heading > span:first-child,
-.landing-demo-message span {
+.landing-demo-message > span {
   display: flex;
   align-items: center;
   gap: .45rem;
@@ -346,11 +346,21 @@
   line-height: 1.45;
 }
 
-.landing-demo-message span {
+.landing-demo-message > span {
   margin-top: .4rem;
   color: #ceeb9e;
   font-family: ui-monospace, monospace;
   font-size: .72rem;
+}
+
+.landing-demo-model-mark {
+  display: grid;
+  place-items: center;
+  width: 1.1rem;
+  height: 1.1rem;
+  border-radius: .25rem;
+  background: #fff;
+  color: #202723;
 }
 
 .landing-provider-strip {

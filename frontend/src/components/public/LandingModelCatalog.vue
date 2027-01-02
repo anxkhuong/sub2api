@@ -38,7 +38,9 @@
       <div v-if="filtered.length" class="model-grid">
         <article v-for="model in filtered.slice(0, limit)" :key="modelKey(model)" class="model-card" :data-platform="model.platform">
           <div class="model-card-top">
-            <span class="model-mark" aria-hidden="true"><Icon :name="modelIcon(model.kind)" size="sm" /></span>
+            <span class="model-mark" aria-hidden="true">
+              <ModelIcon :model="model.name" :platform="model.platform" size="20px" />
+            </span>
             <button
               type="button" class="model-copy" :aria-label="t('publicSite.catalog.copy', { model: model.name })"
               :title="t('publicSite.catalog.copy', { model: model.name })" @click="copyModel(model.name)"
@@ -72,6 +74,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import ModelIcon from '@/components/common/ModelIcon.vue'
 import Icon from '@/components/icons/Icon.vue'
 import { getModelPlaza } from '@/api/modelPlaza'
 import { platformDisplayName } from '@/constants/platformCatalog'
@@ -122,13 +125,6 @@ function providerName(platform: string): string {
   if (platform === 'grok') return 'xAI'
   if (platform === 'composite') return t('publicSite.catalog.composite')
   return platformDisplayName(platform)
-}
-
-function modelIcon(kind?: LandingModelKind) {
-  if (kind === 'image') return 'sparkles'
-  if (kind === 'code') return 'terminal'
-  if (kind === 'fast') return 'bolt'
-  return 'grid'
 }
 
 watch([query, provider], () => { limit.value = PAGE_SIZE })
@@ -350,24 +346,10 @@ async function copyModel(name: string) {
   place-items: center;
   width: 2rem;
   height: 2rem;
+  border: 1px solid #dce5db;
   border-radius: .5rem;
-  background: var(--landing-tint, #e4f0de);
-  color: var(--landing-accent, #35604b);
-}
-
-.model-card[data-platform='anthropic'] .model-mark {
-  background: #f4e8db;
-  color: #8f4b34;
-}
-
-.model-card[data-platform='gemini'] .model-mark {
-  background: #e5edfa;
-  color: #405d9b;
-}
-
-.model-card[data-platform='grok'] .model-mark {
-  background: #ebe7f3;
-  color: #615078;
+  background: #fff;
+  color: #202723;
 }
 
 .model-copy {
